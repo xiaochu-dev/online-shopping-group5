@@ -189,7 +189,7 @@ public class OrderCreateProvider implements OrderCreatePort {
         intent.setBuyerName(blankToEmpty(buyer.getUsername()));
         intent.setPhone(blankToEmpty(buyer.getPhone()));
         intent.setTradeAddress(address);
-        intent.setStatus(IntentStatus.CREATED);
+        intent.setStatus(IntentStatus.PENDING_PAYMENT);
         intent.setCreatedAt(now);
         intentMapper.insert(intent);
 

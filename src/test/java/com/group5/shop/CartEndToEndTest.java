@@ -128,7 +128,7 @@ class CartEndToEndTest {
     // ==================================================================
 
     @Test
-    @DisplayName("多件下单后走完五态：created → confirmed → prepared → shipped → completed")
+    @DisplayName("多件下单后走完全链：待支付 → 已支付 → 确认 → 备货 → 发货 → 完成")
     void 下单到完成的全链路() throws Exception {
         Long productId = insertProduct("E2E 商品·履约", 1200L, 5);
         Cookie cookie = loginCookie(BUYER);
@@ -141,9 +141,9 @@ class CartEndToEndTest {
                 .andExpect(status().isFound())
                 .andExpect(redirectedUrlPattern("/my/orders?msg=*"));
 
-        // 2) 订单落库：状态「客户下单」，明细 2 件，购物车清空，库存扣到 3
+        // 2) 订单落库：状态「待支付」，明细 2 件，购物车清空，库存扣到 3
         Intent order = latestOrder();
-        assertThat(order.getStatus()).isEqualTo(IntentStatus.CREATED);
+        assertThat(order.getStatus()).as("C.1：下单落待支付，不是客户下单").isEqualTo(IntentStatus.PENDING_PAYMENT);
         List<OrderLine> lines = orderLineMapper.selectByIntentId(order.getId());
         assertThat(lines).hasSize(1);
         assertThat(lines.get(0).getProductId()).isEqualTo(productId);
@@ -152,14 +152,24 @@ class CartEndToEndTest {
         assertThat(productMapper.selectById(productId).getStock()).isEqualTo(3);
         assertThat(cartMapper.countByBuyer(buyerId)).as("结算成功后购物车应清空").isZero();
 
-        // 3) 商家登录后连点四次「推进」，逐态核对
+        // 3) 付款：未付款商家推不动，付完才是「已支付」
+        //    先打开支付页生成支付单，再付款
+        mockMvc.perform(get("/pay/" + order.getId()).cookie(cookie))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/pay/" + order.getId() + "/pay").cookie(cookie)
+                        .param("channel", "alipay"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("/pay/" + order.getId() + "?msg=*"));
+        assertThat(intentMapper.selectById(order.getId()).getStatus()).isEqualTo(IntentStatus.PAID);
+
+        // 4) 商家登录后连点四次「推进」，逐态核对
         MockHttpSession sellerSession = loginSeller();
         assertThat(advance(order.getId(), sellerSession)).isEqualTo(IntentStatus.CONFIRMED);
         assertThat(advance(order.getId(), sellerSession)).isEqualTo(IntentStatus.PREPARED);
         assertThat(advance(order.getId(), sellerSession)).isEqualTo(IntentStatus.SHIPPED);
         assertThat(advance(order.getId(), sellerSession)).isEqualTo(IntentStatus.COMPLETED);
 
-        // 4) 完成后库存不再变化，订单明细保留
+        // 5) 完成后库存不再变化，订单明细保留
         assertThat(productMapper.selectById(productId).getStock()).isEqualTo(3);
         assertThat(orderLineMapper.selectByIntentId(order.getId())).hasSize(1);
     }
@@ -256,6 +266,12 @@ class CartEndToEndTest {
         assertThat(onKeyboard).contains("还含 E2E 商品·书 ×2");
 
         // 从键盘页推进：回跳仍在键盘页，整单状态同步（一张单只有一个状态）
+        // C.1 起商家只能推已支付的单，先付款
+        mockMvc.perform(get("/pay/" + order.getId()).cookie(cookie))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/pay/" + order.getId() + "/pay").cookie(cookie)
+                        .param("channel", "alipay"))
+                .andExpect(status().is3xxRedirection());
         mockMvc.perform(post("/admin/intents/" + order.getId() + "/advance").session(sellerSession)
                         .param("productId", String.valueOf(keyboard)))
                 .andExpect(status().is3xxRedirection())

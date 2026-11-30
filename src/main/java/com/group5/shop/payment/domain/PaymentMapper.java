@@ -17,7 +17,7 @@ import org.apache.ibatis.annotations.Select;
 public interface PaymentMapper extends BaseMapper<Payment> {
 
     /** 全部字段，避免新增列后各处 SELECT 列表不同步 */
-    String COLUMNS = "id, intent_id, buyer_id, amount_cents, status, "
+    String COLUMNS = "id, intent_id, buyer_id, amount_cents, status, channel, "
             + "paid_at, refunded_at, created_at, trade_no";
 
     /**

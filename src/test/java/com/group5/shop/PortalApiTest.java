@@ -241,7 +241,8 @@ class PortalApiTest {
         assertThat(saved.getTradeAddress())
                 .as("没填交易地点时应回落到注册时的默认地点")
                 .isEqualTo(PLACE_A);
-        assertThat(saved.getStatus()).isEqualTo(IntentStatus.CREATED);
+        assertThat(saved.getStatus())
+                .as("C.1：下单直接落待支付，付款后才是已支付").isEqualTo(IntentStatus.PENDING_PAYMENT);
         assertThat(saved.getTokenCode()).as("新单不再使用口令码兜底").isNull();
     }
 

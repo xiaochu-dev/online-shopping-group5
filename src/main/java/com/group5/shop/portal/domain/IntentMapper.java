@@ -35,7 +35,7 @@ public interface IntentMapper extends BaseMapper<Intent> {
             + "created_at, finished_at";
 
     /** 未结束（进行中）的状态集合，直接拼进 SQL，避免各处抄错 */
-    String ACTIVE_STATUSES = "('created', 'confirmed', 'prepared', 'shipped')";
+    String ACTIVE_STATUSES = "('created', 'pending_payment', 'paid', 'confirmed', 'prepared', 'shipped')";
 
     /** 已结束（终局）的状态集合 */
     String FINISHED_STATUSES = "('completed', 'cancelled')";

@@ -236,7 +236,9 @@ public class Intent {
             return "tag-gray";
         }
         return switch (status) {
+            case IntentStatus.PENDING_PAYMENT -> "tag-orange";
             case IntentStatus.CREATED -> "tag-blue";
+            case IntentStatus.PAID -> "tag-blue";
             case IntentStatus.CONFIRMED, IntentStatus.PREPARED -> "tag-orange";
             case IntentStatus.SHIPPED, IntentStatus.COMPLETED, IntentStatus.SUCCESS -> "tag-green";
             case IntentStatus.CANCELLED, IntentStatus.FAILED -> "tag-gray";

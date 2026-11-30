@@ -25,8 +25,10 @@ import java.util.Map;
  *   <tr><th>库的形状</th><th>判定依据</th><th>动作</th></tr>
  *   <tr><td>迭代 2 基线</td><td>没有 {@code buyer_id}</td><td>整表重建，存量匿名意向不保留</td></tr>
  *   <tr><td>迭代 3（挑战 A）</td><td>有 {@code buyer_id}、没有 {@code cancelled_by}</td>
- *       <td><b>换形保留数据</b>：旧状态按映射表翻译成五态</td></tr>
- *   <tr><td>迭代 4（挑战 B）</td><td>有 {@code cancelled_by}</td><td>跳过</td></tr>
+ *       <td><b>换形保留数据</b>：旧状态按映射表翻译</td></tr>
+ *   <tr><td>迭代 4（挑战 B）</td><td>有 {@code cancelled_by}、CHECK 里没有 {@code paid}</td>
+ *       <td><b>换形保留数据</b>：CHECK 加两个支付态，存量 created 视为已支付</td></tr>
+ *   <tr><td>迭代 5（挑战 C）</td><td>CHECK 里已有 {@code paid}</td><td>跳过</td></tr>
  * </table>
  *
  * <h2>为什么 B 的迁移不能像 A 那样「删了重建」</h2>
@@ -43,7 +45,13 @@ import java.util.Map;
  *       老行为只改表名、不动别人对自己的引用，正好是这里需要的。</li>
  * </ol>
  *
- * <p><b>幂等</b>：以 {@code cancelled_by} 列是否存在作为「已是 B 结构」的标记，
+ * <h2>索引为什么会丢</h2>
+ * <p>{@code ALTER TABLE ... RENAME} 会把表上的索引一起搬到过渡表，索引名不变。
+ * 此时新表执行 {@code CREATE INDEX IF NOT EXISTS} 会因为「同名索引已存在」而跳过，
+ * 等过渡表被 {@code DROP} 掉，索引就跟着消失了，新表从此没有索引。
+ * 所以换形完成后要再跑一遍脚本，把缺的索引补回来。</p>
+ *
+ * <p><b>幂等</b>：以建表 SQL 里是否含 {@code pending_payment} 作为「已是 C 结构」的标记，
  * 已迁移的库启动时只做一次 {@code PRAGMA} 探测，不写库。</p>
  *
  * @author 周到
@@ -61,6 +69,9 @@ public class IntentSchemaMigrator implements ApplicationRunner {
 
     /** B 阶段的标记列：它存在就说明已是五态结构 */
     private static final String SENTINEL_B = "cancelled_by";
+
+    /** C 阶段的标记串：建表 SQL 里出现它就说明 CHECK 已包含支付两态 */
+    private static final String SENTINEL_C = "pending_payment";
 
     /** 迁移脚本位置（与 00/01/02 同目录，编号即 owner 划分） */
     private static final String SCRIPT_LOCATION = "schema/03-intent.sql";
@@ -80,8 +91,12 @@ public class IntentSchemaMigrator implements ApplicationRunner {
             log.warn("未找到 intent 表，跳过结构迁移；请确认 schema/03-intent.sql 已正确执行");
             return;
         }
+        if (tableSqlContains(SENTINEL_C)) {
+            log.debug("intent 表已是挑战需求 C 结构（CHECK 含 {}），跳过迁移", SENTINEL_C);
+            return;
+        }
         if (columnExists(TABLE, SENTINEL_B)) {
-            log.debug("intent 表已是挑战需求 B 结构（{}.{} 存在），跳过迁移", TABLE, SENTINEL_B);
+            upgradeToSevenStates();
             return;
         }
         if (!columnExists(TABLE, SENTINEL_A)) {
@@ -136,8 +151,8 @@ public class IntentSchemaMigrator implements ApplicationRunner {
                            trade_address,
                            token_code,
                            CASE status
-                               WHEN 'pending' THEN 'created'
-                               WHEN 'trading' THEN 'confirmed'
+                               WHEN 'pending' THEN 'paid'
+                               WHEN 'trading' THEN 'paid'
                                WHEN 'success' THEN 'completed'
                                WHEN 'failed'  THEN 'cancelled'
                                ELSE status
@@ -149,11 +164,76 @@ public class IntentSchemaMigrator implements ApplicationRunner {
                            fail_reason,
                            created_at,
                            finished_at
-                    FROM """ + STAGING);
+                    FROM %s""".formatted(STAGING));
 
             jdbc.execute("DROP TABLE " + STAGING);
             log.info("intent 表迁移完成：pending→created、trading→confirmed、"
                     + "success→completed、failed→cancelled");
+        } finally {
+            jdbc.execute("PRAGMA legacy_alter_table = OFF");
+            jdbc.execute("PRAGMA foreign_keys = ON");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 迭代 4（挑战 B）→ 迭代 5（挑战 C）：CHECK 加两个支付态
+    // ------------------------------------------------------------------
+
+    /**
+     * 把五态 CHECK 换成七态 + 终局。
+     *
+     * <p><b>存量 {@code created} 为什么迁成 {@code paid}</b>：这批单是在「支付不参与订单状态机」
+     * 的口径下产生的，从来没有待支付这个环节，钱的事在系统外已经了结。若迁成
+     * {@code pending_payment}，上线后超时任务会把它们全部取消并回补库存，
+     * 等于用一条新规则去改历史单据。迁成 {@code paid} 只让迁移之后新产生的单进入支付流程。</p>
+     */
+    private void upgradeToSevenStates() {
+        log.info("开始迁移 intent 表（B → C）：CHECK 增加 pending_payment / paid，存量 created 视为已支付");
+        jdbc.execute("PRAGMA foreign_keys = OFF");
+        jdbc.execute("PRAGMA legacy_alter_table = ON");
+        try {
+            jdbc.execute("DROP TABLE IF EXISTS " + STAGING);
+            jdbc.execute("ALTER TABLE " + TABLE + " RENAME TO " + STAGING);
+
+            for (String sql : readStatements()) {
+                jdbc.execute(sql);
+            }
+
+            jdbc.execute("""
+                    INSERT INTO intent (id, order_no, product_id, buyer_id, buyer_name, phone,
+                                        trade_address, token_code, status, cancelled_by, cancelled_at,
+                                        trade_result, fail_reason, created_at, finished_at)
+                    SELECT id,
+                           order_no,
+                           product_id,
+                           buyer_id,
+                           buyer_name,
+                           phone,
+                           trade_address,
+                           token_code,
+                           CASE status
+                               WHEN 'created' THEN 'paid'
+                               WHEN 'pending' THEN 'paid'
+                               WHEN 'trading' THEN 'paid'
+                               WHEN 'success' THEN 'completed'
+                               WHEN 'failed'  THEN 'cancelled'
+                               ELSE status
+                           END,
+                           cancelled_by,
+                           cancelled_at,
+                           trade_result,
+                           fail_reason,
+                           created_at,
+                           finished_at
+                    FROM %s""".formatted(STAGING));
+
+            jdbc.execute("DROP TABLE " + STAGING);
+
+            // 过渡表带走了同名索引，再跑一遍脚本把索引补回来（建表语句会因表已存在而跳过）
+            for (String sql : readStatements()) {
+                jdbc.execute(sql);
+            }
+            log.info("intent 表迁移完成：created/pending/trading → paid，success → completed，failed → cancelled");
         } finally {
             jdbc.execute("PRAGMA legacy_alter_table = OFF");
             jdbc.execute("PRAGMA foreign_keys = ON");
@@ -208,6 +288,24 @@ public class IntentSchemaMigrator implements ApplicationRunner {
                 "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?",
                 Integer.class, table);
         return count != null && count > 0;
+    }
+
+    /**
+     * 建表 SQL 里是否含某个标记串。
+     *
+     * <p>用来判断 CHECK 约束是否已经是新版：{@code sqlite_master.sql} 保存的就是
+     * 建表原文，包含全部 CHECK 取值。比「数一遍状态个数」稳，也不受列顺序影响。</p>
+     */
+    private boolean tableSqlContains(String token) {
+        List<String> rows = jdbc.queryForList(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+                String.class, TABLE);
+        for (String sql : rows) {
+            if (sql != null && sql.contains(token)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 列是否存在（PRAGMA table_info 每行一列，name 为列名） */

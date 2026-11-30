@@ -303,9 +303,10 @@ class PortalFlowTest {
         Intent saved = intentMapper.selectActiveByProduct(onSaleId).stream()
                 .filter(i -> BUYER_ID.equals(i.getBuyerId()))
                 .findFirst()
-                .orElseThrow(() -> new AssertionError("下单应写入一条 created 订单"));
+                .orElseThrow(() -> new AssertionError("下单应写入一条待支付订单"));
 
-        assertThat(saved.getStatus()).isEqualTo(IntentStatus.CREATED);
+        assertThat(saved.getStatus())
+                .as("C.1：下单落待支付").isEqualTo(IntentStatus.PENDING_PAYMENT);
         assertThat(saved.getBuyerName()).isEqualTo("测试客户");
         assertThat(saved.getPhone()).isEqualTo("13800000000");
         assertThat(saved.getTradeAddress()).isEqualTo("三食堂门口");

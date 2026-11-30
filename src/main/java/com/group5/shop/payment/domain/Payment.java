@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.group5.shop.common.util.MoneyUtils;
 import com.group5.shop.common.util.TimeUtils;
+import com.group5.shop.payment.constant.PaymentChannel;
 import com.group5.shop.payment.constant.PaymentStatus;
 
 /**
@@ -45,6 +46,13 @@ public class Payment {
     /** pending / paid / refunding / refunded / failed，见 {@link PaymentStatus} */
     private String status;
 
+    /**
+     * 支付渠道：bank_card / credit_card / alipay / wechat，见 {@link com.group5.shop.payment.constant.PaymentChannel}
+     *
+     * <p>付款时写入；待支付阶段为 null（客户还没选）。退款原路退回这个渠道。</p>
+     */
+    private String channel;
+
     /** 支付成功时间（毫秒），未支付为 null */
     private Long paidAt;
 
@@ -69,6 +77,11 @@ public class Payment {
     /** 支付状态中文名，如「待支付」 */
     public String getStatusLabel() {
         return PaymentStatus.labelOf(status);
+    }
+
+    /** 支付渠道中文名，如「支付宝」；待支付阶段为「未选择」 */
+    public String getChannelLabel() {
+        return PaymentChannel.labelOf(channel);
     }
 
     /** 创建时间，格式化为 {@code 2026-11-03 21:30} */
@@ -143,6 +156,14 @@ public class Payment {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    public String getChannel() {
+        return channel;
+    }
+
+    public void setChannel(String channel) {
+        this.channel = channel;
     }
 
     public Long getPaidAt() {

@@ -1,40 +1,49 @@
 package com.group5.shop.common.constant;
 
 /**
- * 订单状态（挑战需求 B.1.1，迭代 4 起 {@code intent} 由「购买意向」升级为「订单头」）。
+ * 订单状态（挑战需求 B.1.1 起 {@code intent} 即「订单头」；挑战需求 C.1 起增加支付两态）。
  *
- * <h2>五个流转态 + 一个终局结果</h2>
+ * <h2>七个流转态 + 一个终局结果</h2>
  * <pre>
- *   created ──商家确认──→ confirmed ──备货完成──→ prepared ──开始发货──→ shipped ──交易完成──→ completed
- *      │                     │                      │
- *      └─── 客户可取消 ───────┴──────────────────────┘          客户在 shipped 之后不可取消
- *                                                             商家在 completed 之前都可取消
+ *   created ──系统──→ pending_payment ──客户付款──→ paid ──商家确认──→ confirmed
+ *                        │                          │                      │
+ *                        └── 客户/商家/超时取消 ─────┴──────────────────────┤
+ *                                                                           ↓
+ *              prepared ──开始发货──→ shipped ──交易完成──→ completed
  * </pre>
  *
- * <p><b>取消不是第 6 个流转态</b>（11-15 助教答复 Q1）：{@link #CANCELLED} 与
- * {@link #COMPLETED} 平级，都是<b>终局结果</b>。谁取消的记在 {@code intent.cancelled_by}，
- * 不靠状态值区分——客户取消与商家取消的可取消时点本来就不同（Q6 的关闸表）。</p>
+ * <p><b>{@code created} 只作落库初始值</b>：下单事务内立即推进到
+ * {@link #PENDING_PAYMENT}，页面上基本看不到这个状态。保留它是为了让「订单已生成」
+ * 与「已生成支付单」这两件事在数据上分得开，也兼容迭代 1~3 的存量行。</p>
  *
- * <p><b>新流程不再产生 {@code failed}</b>：B 里「取消」与「交易失败」被合并成「已取消」。
- * {@code failed} 只作为迭代 1~3 的存量值参与迁移，迁移时并入 {@link #CANCELLED}。</p>
+ * <p><b>商家只能从 {@link #PAID} 开始推进</b>：{@code created} / {@code pending_payment}
+ * 的 {@link #next(String)} 返回 {@code null}，商家点「确认」会被拒。C.1 明确
+ * 「付款成功才轮到商家确认」，这一条如果漏了，未付款的订单也能一路走到发货。</p>
+ *
+ * <p><b>取消不是流转态</b>（11-15 助教答复 Q1）：{@link #CANCELLED} 与
+ * {@link #COMPLETED} 平级，都是<b>终局结果</b>。谁取消的记在 {@code intent.cancelled_by}
+ * （buyer / seller / system），不靠状态值区分。</p>
  *
  * <h2>LEGACY_* 常量为什么还在</h2>
- * <p>迭代 3 的排队流程（{@code SellerIntentService}、{@code PaymentService}）仍在写旧值，
- * 而 T4-03 才把它整段替换成五态流转。为了让「改模型」与「改流程」能分两次提交、
- * 每次都能跑绿，迁移期两套取值并存：schema 的 CHECK 同时接受旧值，
- * {@link #fromLegacy(String)} 负责把旧值映射成新值。
- * <b>T4-03 落地后这四个常量与 CHECK 里的旧值一并删除。</b></p>
+ * <p>迭代 3 的存量值只可能来自迁移前的行，新代码不写。留着是为了
+ * {@link #fromLegacy(String)} 与页面展示不出现「未知状态」。</p>
  *
- * @author 周到（迭代 4 · T4-01）
+ * @author 周到（迭代 4 · T4-01；迭代 5 · C.1 增加 pending_payment / paid）
  */
 public final class IntentStatus {
 
     // ==================================================================
-    // 五个流转态（B.1.1 原文）
+    // 七个流转态
     // ==================================================================
 
-    /** 客户下单：订单已生成，等待商家确认 */
+    /** 客户下单：订单刚落库，同事务内即转 {@link #PENDING_PAYMENT} */
     public static final String CREATED = "created";
+
+    /** 待支付：支付单已生成，等待客户付款；超 24 小时未付由系统取消 */
+    public static final String PENDING_PAYMENT = "pending_payment";
+
+    /** 已支付：客户付款成功，<b>商家从这一刻起才能确认订单</b> */
+    public static final String PAID = "paid";
 
     /** 商家确认：商家已受理，开始备货 */
     public static final String CONFIRMED = "confirmed";
@@ -45,7 +54,7 @@ public final class IntentStatus {
     /** 开始发货：货已出库，<b>客户从此刻起不可取消</b> */
     public static final String SHIPPED = "shipped";
 
-    /** 交易完成：终局，买卖双方都不能再取消 */
+    /** 交易完成：终局，买卖双方都不能再取消；售后在此之后发生 */
     public static final String COMPLETED = "completed";
 
     // ==================================================================
@@ -56,7 +65,7 @@ public final class IntentStatus {
     public static final String CANCELLED = "cancelled";
 
     // ==================================================================
-    // 迁移兼容（迭代 1~3 的存量取值，T4-03 完成后删除）
+    // 迁移兼容（迭代 1~3 的存量取值，新代码不写）
     // ==================================================================
 
     /** @deprecated 迭代 3 的「排队中」，迁移后为 {@link #CREATED} */
@@ -81,6 +90,9 @@ public final class IntentStatus {
     /** 取消方：商家取消 */
     public static final String CANCELLED_BY_SELLER = "seller";
 
+    /** 取消方：系统取消（待支付超时） */
+    public static final String CANCELLED_BY_SYSTEM = "system";
+
     private IntentStatus() {
         throw new UnsupportedOperationException("常量类不允许实例化");
     }
@@ -101,6 +113,8 @@ public final class IntentStatus {
         }
         return switch (status) {
             case CREATED -> "客户下单";
+            case PENDING_PAYMENT -> "待支付";
+            case PAID -> "已支付";
             case CONFIRMED -> "商家确认";
             case PREPARED -> "备货完成";
             case SHIPPED -> "开始发货";
@@ -116,9 +130,9 @@ public final class IntentStatus {
     }
 
     /**
-     * 取消方的中文名，用于「您已取消 / 商家已取消」这类文案。
+     * 取消方的中文名，用于「您已取消 / 商家已取消 / 超时已取消」这类文案。
      *
-     * @param cancelledBy {@code buyer} / {@code seller} / {@code null}
+     * @param cancelledBy {@code buyer} / {@code seller} / {@code system} / {@code null}
      * @return 文案；未知返回空串
      */
     public static String cancelSideLabel(String cancelledBy) {
@@ -128,6 +142,9 @@ public final class IntentStatus {
         if (CANCELLED_BY_SELLER.equals(cancelledBy)) {
             return "商家已取消";
         }
+        if (CANCELLED_BY_SYSTEM.equals(cancelledBy)) {
+            return "超时未支付，系统已取消";
+        }
         return "";
     }
 
@@ -136,7 +153,10 @@ public final class IntentStatus {
     // ==================================================================
 
     /**
-     * 商家推进一步后的状态。
+     * <b>商家</b>推进一步后的状态（C.1：只能从 {@link #PAID} 开始）。
+     *
+     * <p>{@code created} / {@code pending_payment} 返回 {@code null}，商家推不动——
+     * 这两态由系统与客户付款驱动，不归商家。</p>
      *
      * @param status 当前状态
      * @return 下一状态；终局或非法入参返回 {@code null}
@@ -146,7 +166,7 @@ public final class IntentStatus {
             return null;
         }
         return switch (status) {
-            case CREATED -> CONFIRMED;
+            case PAID -> CONFIRMED;
             case CONFIRMED -> PREPARED;
             case PREPARED -> SHIPPED;
             case SHIPPED -> COMPLETED;
@@ -157,24 +177,42 @@ public final class IntentStatus {
     /**
      * 是否允许从 {@code from} 流转到 {@code to}。
      *
-     * <p>只允许沿五态依次走一步：跳级（created → shipped）、倒退、终局后再改，全部为非法。</p>
+     * <p>除商家推进链之外，另有两段由系统/客户驱动、{@link #next(String)} 不覆盖的合法流转：
+     * {@code created → pending_payment}（下单事务内落支付单）、
+     * {@code pending_payment → paid}（付款成功回调）。</p>
+     *
+     * <p>跳级（created → shipped）、倒退、终局后再改，全部为非法。</p>
      *
      * @param from 当前状态
      * @param to   目标状态
      * @return 合法返回 true
      */
     public static boolean canTransit(String from, String to) {
-        return next(from) != null && next(from).equals(to);
+        if (from == null || to == null) {
+            return false;
+        }
+        if (CREATED.equals(from) && PENDING_PAYMENT.equals(to)) {
+            return true;
+        }
+        if (PENDING_PAYMENT.equals(from) && PAID.equals(to)) {
+            return true;
+        }
+        String n = next(from);
+        return n != null && n.equals(to);
     }
 
     /**
-     * 客户能否取消（B.1.2：开始发货<b>之前</b>，即 created / confirmed / prepared）。
+     * 客户能否取消（C.1：{@code shipped} 之前，含已支付的单）。
+     *
+     * <p>{@code paid} 起取消要先原路退款，退款动作由
+     * {@code OrderStatusService} 在取消流程里触发，见 {@code PaymentRefundPort}。</p>
      *
      * @param status 当前状态
      * @return 可取消返回 true
      */
     public static boolean canBuyerCancel(String status) {
-        return CREATED.equals(status) || CONFIRMED.equals(status) || PREPARED.equals(status);
+        return CREATED.equals(status) || PENDING_PAYMENT.equals(status) || PAID.equals(status)
+                || CONFIRMED.equals(status) || PREPARED.equals(status);
     }
 
     /**
@@ -188,14 +226,24 @@ public final class IntentStatus {
     }
 
     /**
+     * 系统能否取消——只允许待支付超时这一种情况。
+     *
+     * @param status 当前状态
+     * @return 可取消返回 true
+     */
+    public static boolean canSystemCancel(String status) {
+        return PENDING_PAYMENT.equals(status);
+    }
+
+    /**
      * 是否「进行中」（未到终局）：我的订单页的进行中区块按此分区。
      *
      * @param status 状态值
      * @return 进行中返回 true
      */
     public static boolean isActive(String status) {
-        return CREATED.equals(status) || CONFIRMED.equals(status)
-                || PREPARED.equals(status) || SHIPPED.equals(status);
+        return CREATED.equals(status) || PENDING_PAYMENT.equals(status) || PAID.equals(status)
+                || CONFIRMED.equals(status) || PREPARED.equals(status) || SHIPPED.equals(status);
     }
 
     /**
@@ -210,10 +258,20 @@ public final class IntentStatus {
     }
 
     /**
-     * 是否可撤销——<b>过渡期兼容方法</b>。
+     * 是否已付款（{@link #PAID} 及其之后的流转态）。
      *
-     * <p>迭代 3 的页面用 {@code intent.cancellable} 控制「撤销」按钮；T4-03 换成
-     * {@link #canBuyerCancel(String)} 之后本方法删除。</p>
+     * <p>取消时是否需要退款、商家能否推进，都以此为准。</p>
+     *
+     * @param status 状态值
+     * @return 已付款返回 true
+     */
+    public static boolean isPaidOrLater(String status) {
+        return PAID.equals(status) || CONFIRMED.equals(status) || PREPARED.equals(status)
+                || SHIPPED.equals(status) || COMPLETED.equals(status);
+    }
+
+    /**
+     * 是否可撤销——<b>过渡期兼容方法</b>。
      *
      * @param status 状态值
      * @return 可撤销返回 true
@@ -227,11 +285,11 @@ public final class IntentStatus {
     // ==================================================================
 
     /**
-     * 旧状态值 → 新状态值（《挑战需求B-澄清问答记录》§五 的映射表）。
+     * 旧状态值 → 新状态值。
      *
      * <ul>
-     *   <li>{@code pending → created}：排队中 → 已下单待确认</li>
-     *   <li>{@code trading → confirmed}：交易中 → 商家已确认（备货信息不可考，不臆造 prepared）</li>
+     *   <li>{@code pending → pending_payment}：迭代 3 的「排队中」是已下单未成交，归入待支付</li>
+     *   <li>{@code trading → paid}：迭代 3 走到「交易中」说明钱已经收过，归入已支付</li>
      *   <li>{@code success → completed}</li>
      *   <li>{@code failed  → cancelled}：B 里取消与失败合并</li>
      * </ul>
@@ -241,11 +299,11 @@ public final class IntentStatus {
      */
     public static String fromLegacy(String legacy) {
         if (legacy == null) {
-            return CREATED;
+            return PENDING_PAYMENT;
         }
         return switch (legacy) {
-            case PENDING -> CREATED;
-            case TRADING -> CONFIRMED;
+            case PENDING -> PENDING_PAYMENT;
+            case TRADING -> PAID;
             case SUCCESS -> COMPLETED;
             case FAILED -> CANCELLED;
             default -> legacy;

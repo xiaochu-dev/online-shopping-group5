@@ -57,6 +57,10 @@
                           th:text="${row.intent().statusLabel}">商家确认</span>
                 </td>
                 <td>
+                    <!-- C.1：待支付的单先去付款；付款后商家才能确认 -->
+                    <a th:if="${row.intent().status == 'pending_payment'}"
+                       class="btn btn-sm btn-primary"
+                       th:href="@{'/pay/' + ${row.intent().id}}">去支付</a>
                     <!-- B.1.2：开始发货之前可以取消；到 shipped 之后按钮消失 -->
                     <form th:if="${row.intent().isBuyerCancellable()}"
                           th:action="@{'/my/orders/' + ${row.intent().id} + '/cancel'}" method="post"

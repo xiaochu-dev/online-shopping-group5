@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS payment
     -- 支付状态：pending / paid / refunding / refunded / failed
     status       TEXT    NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'paid', 'refunding', 'refunded', 'failed')),
+    -- 支付渠道（C.1）：付款时选定，待支付阶段为 NULL；退款必须原路退回这个渠道
+    channel      TEXT    CHECK (channel IN ('bank_card', 'credit_card', 'alipay', 'wechat')),
     paid_at      INTEGER,                          -- 支付成功时间（毫秒），未支付为 NULL
     refunded_at  INTEGER,                          -- 退款成功时间（毫秒），未退款为 NULL
     created_at   INTEGER NOT NULL,                 -- 创建时间（毫秒）

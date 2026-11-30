@@ -108,9 +108,10 @@ class OrderStateMachineTest {
     @Test
     void 商家每推进一步只前进一格并在完成时落结束时间() {
         Long productId = newProduct(10, 1990L);
-        Long orderId = placeOrder(buyerA, productId, 1);
+        Long orderId = placePaidOrder(buyerA, productId, 1);
 
-        assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.CREATED);
+        assertThat(intentMapper.selectById(orderId).getStatus())
+                .as("下单落待支付，付款后才是已支付——商家只能从这一态开始推").isEqualTo(IntentStatus.PAID);
 
         orderStatus.advance(orderId, SELLER_ID);
         assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.CONFIRMED);
@@ -132,7 +133,7 @@ class OrderStateMachineTest {
     @Test
     void 已完成的订单不能再推进() {
         Long productId = newProduct(10, 1990L);
-        Long orderId = placeOrder(buyerA, productId, 1);
+        Long orderId = placePaidOrder(buyerA, productId, 1);
         for (int i = 0; i < 4; i++) {
             orderStatus.advance(orderId, SELLER_ID);
         }
@@ -176,7 +177,7 @@ class OrderStateMachineTest {
     @Test
     void 客户在备货完成之前仍可取消() {
         Long productId = newProduct(10, 1990L);
-        Long orderId = placeOrder(buyerA, productId, 1);
+        Long orderId = placePaidOrder(buyerA, productId, 1);
         orderStatus.advance(orderId, SELLER_ID);          // confirmed
         orderStatus.advance(orderId, SELLER_ID);          // prepared
 
@@ -189,7 +190,7 @@ class OrderStateMachineTest {
     @Test
     void 商家发货后客户不能再取消() {
         Long productId = newProduct(10, 1990L);
-        Long orderId = placeOrder(buyerA, productId, 1);
+        Long orderId = placePaidOrder(buyerA, productId, 1);
         for (int i = 0; i < 3; i++) {
             orderStatus.advance(orderId, SELLER_ID);      // shipped
         }
@@ -207,7 +208,7 @@ class OrderStateMachineTest {
     @Test
     void 商家在已发货时仍可取消() {
         Long productId = newProduct(10, 1990L);
-        Long orderId = placeOrder(buyerA, productId, 1);
+        Long orderId = placePaidOrder(buyerA, productId, 1);
         for (int i = 0; i < 3; i++) {
             orderStatus.advance(orderId, SELLER_ID);      // shipped
         }
@@ -220,7 +221,7 @@ class OrderStateMachineTest {
     @Test
     void 商家在订单完成后不能取消() {
         Long productId = newProduct(10, 1990L);
-        Long orderId = placeOrder(buyerA, productId, 1);
+        Long orderId = placePaidOrder(buyerA, productId, 1);
         for (int i = 0; i < 4; i++) {
             orderStatus.advance(orderId, SELLER_ID);      // completed
         }
@@ -244,18 +245,18 @@ class OrderStateMachineTest {
                 .as("越权必须按「不存在」处理，不能暴露别人的单号是否存在")
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("订单不存在");
-        assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.CREATED);
+        assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.PENDING_PAYMENT);
     }
 
     @Test
     void 别的商家不能推进我的订单() {
         Long productId = newProduct(10, 1990L);
-        Long orderId = placeOrder(buyerA, productId, 1);
+        Long orderId = placePaidOrder(buyerA, productId, 1);
 
         assertThatThrownBy(() -> orderStatus.advance(orderId, OTHER_SELLER_ID))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("不属于当前商家");
-        assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.CREATED);
+        assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.PAID);
     }
 
     // ==================================================================
@@ -268,7 +269,8 @@ class OrderStateMachineTest {
         Long orderId = placeOrder(buyerA, productId, 2);
 
         Intent intent = intentMapper.selectById(orderId);
-        assertThat(intent.getStatus()).isEqualTo(IntentStatus.CREATED);
+        assertThat(intent.getStatus())
+                .as("C.1：下单直接落待支付，created 只是落库初始值").isEqualTo(IntentStatus.PENDING_PAYMENT);
         assertThat(intent.getOrderNo()).as("订单号必须生成，页面上要展示").startsWith("SO");
         assertThat(intent.getBuyerName()).isEqualTo("甲");
         assertThat(intent.getTradeAddress()).as("地址取买家默认地点").isEqualTo("图书馆门口");
@@ -400,14 +402,79 @@ class OrderStateMachineTest {
     }
 
     // ==================================================================
+    // 七、支付两态（C.1）
+    // ==================================================================
+
+    @Test
+    void 未付款的订单商家不能确认() {
+        Long productId = newProduct(10, 1990L);
+        Long orderId = placeOrder(buyerA, productId, 1);
+        assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.PENDING_PAYMENT);
+
+        assertThatThrownBy(() -> orderStatus.advance(orderId, SELLER_ID))
+                .as("C.1 明确「付款成功才轮到商家确认」")
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("不能再往后推进");
+        assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.PENDING_PAYMENT);
+    }
+
+    @Test
+    void 付款后订单转已支付且只能付一次() {
+        Long productId = newProduct(10, 1990L);
+        Long orderId = placeOrder(buyerA, productId, 1);
+
+        Intent paid = orderStatus.markPaid(orderId, buyerA);
+        assertThat(paid.getStatus()).isEqualTo(IntentStatus.PAID);
+
+        assertThatThrownBy(() -> orderStatus.markPaid(orderId, buyerA))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("不能支付");
+    }
+
+    @Test
+    void 别的客户不能替我的订单付款() {
+        Long productId = newProduct(10, 1990L);
+        Long orderId = placeOrder(buyerA, productId, 1);
+
+        assertThatThrownBy(() -> orderStatus.markPaid(orderId, buyerB))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("订单不存在");
+        assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.PENDING_PAYMENT);
+    }
+
+    @Test
+    void 系统只能取消待支付的订单() {
+        Long productId = newProduct(10, 1990L);
+        Long orderId = placeOrder(buyerA, productId, 1);
+
+        Intent cancelled = orderStatus.cancelBySystem(orderId, null);
+        assertThat(cancelled.getStatus()).isEqualTo(IntentStatus.CANCELLED);
+        assertThat(cancelled.getCancelledBy()).isEqualTo(IntentStatus.CANCELLED_BY_SYSTEM);
+        assertThat(cancelled.getFailReason()).isEqualTo("超时未支付，系统自动取消");
+
+        // 已经付过款的单，系统任务扫到了也不能动它
+        Long paidOrder = placePaidOrder(buyerA, newProduct(10, 1990L), 1);
+        Intent untouched = orderStatus.cancelBySystem(paidOrder, null);
+        assertThat(untouched.getStatus()).as("系统取消只对待支付生效，其他状态原样返回")
+                .isEqualTo(IntentStatus.PAID);
+    }
+
+    // ==================================================================
     // 工具
     // ==================================================================
 
-    /** 下一单（单件），返回订单 id */
+    /** 下一单（单件），返回订单 id；状态停在待支付 */
     private Long placeOrder(Long buyerId, Long productId, int quantity) {
         OrderCreatePort.Result result = orderCreate.createOrder(buyerId,
                 List.of(new CartCheckoutLine(productId, quantity, 0L)));
         return result.orderId();
+    }
+
+    /** 下一单并付款，返回订单 id；状态为已支付，商家可推进 */
+    private Long placePaidOrder(Long buyerId, Long productId, int quantity) {
+        Long orderId = placeOrder(buyerId, productId, quantity);
+        orderStatus.markPaid(orderId, buyerId);
+        return orderId;
     }
 
     private Long newProduct(int stock, long priceCents) {

@@ -5,12 +5,12 @@ import com.group5.shop.common.constant.IntentStatus;
 import com.group5.shop.common.exception.BusinessException;
 import com.group5.shop.common.exception.ErrorCode;
 import com.group5.shop.common.util.TimeUtils;
+import com.group5.shop.payment.port.PaymentRefundPort;
 import com.group5.shop.portal.domain.Intent;
 import com.group5.shop.portal.domain.IntentMapper;
 import com.group5.shop.portal.domain.OrderLine;
 import com.group5.shop.portal.domain.OrderLineMapper;
-import com.group5.shop.portal.port.StockBatchPort;
-import com.group5.shop.product.domain.Product;
+import com.group5.shop.portal.port.StockBatchPort;import com.group5.shop.product.domain.Product;
 import com.group5.shop.product.domain.ProductMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -53,19 +53,25 @@ public class OrderStatusService {
     /** 客户取消未填原因时的默认文案 */
     private static final String DEFAULT_BUYER_CANCEL_REASON = "客户取消了订单";
 
+    /** 系统取消（待支付超时）未填原因时的默认文案 */
+    private static final String DEFAULT_SYSTEM_CANCEL_REASON = "超时未支付，系统自动取消";
+
     private final IntentMapper intentMapper;
     private final OrderLineMapper orderLineMapper;
     private final ProductMapper productMapper;
     private final ObjectProvider<StockBatchPort> stockBatchPort;
+    private final ObjectProvider<PaymentRefundPort> paymentRefundPort;
 
     public OrderStatusService(IntentMapper intentMapper,
                               OrderLineMapper orderLineMapper,
                               ProductMapper productMapper,
-                              ObjectProvider<StockBatchPort> stockBatchPort) {
+                              ObjectProvider<StockBatchPort> stockBatchPort,
+                              ObjectProvider<PaymentRefundPort> paymentRefundPort) {
         this.intentMapper = intentMapper;
         this.orderLineMapper = orderLineMapper;
         this.productMapper = productMapper;
         this.stockBatchPort = stockBatchPort;
+        this.paymentRefundPort = paymentRefundPort;
     }
 
     // ==================================================================
@@ -100,6 +106,47 @@ public class OrderStatusService {
             patch.setFinishedAt(TimeUtils.nowMillis());
         }
         int updated = transit(intentId, from, patch);
+        if (updated != 1) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "订单状态已变化，请刷新后重试");
+        }
+        return intentMapper.selectById(intentId);
+    }
+
+    // ==================================================================
+    // 客户付款：待支付 → 已支付（C.1）
+    // ==================================================================
+
+    /**
+     * 付款成功回调：{@code pending_payment → paid}。
+     *
+     * <p><b>为什么写在这里而不是 {@code PaymentService}</b>：本类是 {@code intent.status}
+     * 的唯一写入口。支付模块直接改状态的话，「谁能推进、什么时候能推进」这条规则就散成了两份，
+     * 以后加一种支付渠道就要再记一次。</p>
+     *
+     * <p>条件更新 {@code WHERE status = 'pending_payment'}：付款请求与超时取消可能几乎同时到达，
+     * 先查后改会让两边都通过校验——钱收进来了、单却被超时任务取消了。
+     * 影响行数为 0 时抛出异常，让支付事务整体回滚，支付单也不会被置成已支付。</p>
+     *
+     * @param intentId 订单 id
+     * @param buyerId  当前登录买家 id
+     * @return 推进后的订单
+     * @throws BusinessException 订单不存在/不属于该买家、当前状态不允许支付、并发下状态已变
+     */
+    @Transactional
+    public Intent markPaid(Long intentId, Long buyerId) {
+        Intent intent = requireIntent(intentId);
+        if (buyerId == null || !buyerId.equals(intent.getBuyerId())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "订单不存在或不属于当前客户");
+        }
+        if (!IntentStatus.PENDING_PAYMENT.equals(intent.getStatus())) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID,
+                    "订单当前状态「" + IntentStatus.labelOf(intent.getStatus())
+                            + "」不能支付，可能已超时取消或已付款，请刷新后查看");
+        }
+
+        Intent patch = new Intent();
+        patch.setStatus(IntentStatus.PAID);
+        int updated = transit(intentId, IntentStatus.PENDING_PAYMENT, patch);
         if (updated != 1) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "订单状态已变化，请刷新后重试");
         }
@@ -154,6 +201,29 @@ public class OrderStatusService {
     }
 
     // ==================================================================
+    // 系统取消：待支付超时（C.1）
+    // ==================================================================
+
+    /**
+     * 系统取消：只对 {@code pending_payment} 生效，用于「待支付超 24 小时」的定时任务。
+     *
+     * <p><b>幂等</b>：状态已经不是待支付时直接返回当前订单，不抛异常。定时任务按分钟扫表，
+     * 上一轮扫到的单可能刚被客户付掉，此时报错只会让日志里堆满噪音。</p>
+     *
+     * @param intentId 订单 id
+     * @param reason   取消原因，可空
+     * @return 取消后的订单；状态已变则原样返回
+     */
+    @Transactional
+    public Intent cancelBySystem(Long intentId, String reason) {
+        Intent intent = requireIntent(intentId);
+        if (!IntentStatus.canSystemCancel(intent.getStatus())) {
+            return intent;
+        }
+        return cancel(intent, IntentStatus.CANCELLED_BY_SYSTEM, reason, DEFAULT_SYSTEM_CANCEL_REASON);
+    }
+
+    // ==================================================================
     // 内部
     // ==================================================================
 
@@ -165,6 +235,8 @@ public class OrderStatusService {
      */
     private Intent cancel(Intent intent, String cancelledBy, String reason, String defaultReason) {
         long now = TimeUtils.nowMillis();
+        // 取消前的状态：决定要不要退款（已支付及之后的流转态才有钱可退）
+        String from = intent.getStatus();
         Intent patch = new Intent();
         patch.setStatus(IntentStatus.CANCELLED);
         patch.setCancelledBy(cancelledBy);
@@ -177,8 +249,32 @@ public class OrderStatusService {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "订单状态已变化，请刷新后重试");
         }
 
+        // 钱先退，货再回补：退款失败会抛异常，整笔事务回滚，订单仍是原状态，
+        // 不会出现「单取消了、钱没退」这种对客户最坏的结果
+        refundIfPaid(intent.getId(), from);
         restoreStockIfDeducted(intent.getId());
         return intentMapper.selectById(intent.getId());
+    }
+
+    /**
+     * 已收过款的订单在取消时原路退款。
+     *
+     * <p>判断依据是取消前的状态而不是「有没有支付单」：{@code paid} 及之后的流转态
+     * 说明钱进过账。待支付的单没有钱可退，直接跳过。</p>
+     *
+     * <p>支付域没接上时（{@code PaymentRefundPort} 不存在）只对未付款的单静默通过；
+     * 已付款的单必须报错，否则会变成收了钱又把订单取消掉。</p>
+     */
+    private void refundIfPaid(Long intentId, String fromStatus) {
+        if (!IntentStatus.isPaidOrLater(fromStatus)) {
+            return;
+        }
+        PaymentRefundPort port = paymentRefundPort.getIfAvailable();
+        if (port == null) {
+            throw new BusinessException(ErrorCode.INTERNAL_ERROR,
+                    "退款服务尚未接入，无法取消已支付的订单");
+        }
+        port.refundForCancelledOrder(intentId);
     }
 
     /**

@@ -79,7 +79,7 @@ class SellerTradeFlowTest {
     private static Long intentA;
     /** 到「开始发货」后被商家取消的那一单 */
     private static Long intentB;
-    /** 一直留在「客户下单」态，用来验证筛选 */
+    /** 一直留在「待支付」态，用来验证筛选 */
     private static Long intentC;
 
     private MockHttpServletRequestBuilder asSeller(MockHttpServletRequestBuilder builder) {
@@ -107,19 +107,19 @@ class SellerTradeFlowTest {
         productMapper.insert(p);
         productId = p.getId();
 
-        intentA = insertIntent(9001L, "买家甲", 1_000L);
-        intentB = insertIntent(9002L, "买家乙", 2_000L);
-        intentC = insertIntent(9003L, "买家丙", 3_000L);
+        intentA = insertIntent(9001L, "买家甲", 1_000L, IntentStatus.PAID);
+        intentB = insertIntent(9002L, "买家乙", 2_000L, IntentStatus.PAID);
+        intentC = insertIntent(9003L, "买家丙", 3_000L, IntentStatus.PENDING_PAYMENT);
     }
 
-    private Long insertIntent(Long buyerId, String name, long createdAt) {
+    private Long insertIntent(Long buyerId, String name, long createdAt, String status) {
         Intent intent = new Intent();
         intent.setProductId(productId);
         intent.setBuyerId(buyerId);
         intent.setBuyerName(name);
         intent.setPhone("1380000000" + (buyerId % 10));
         intent.setTradeAddress("图书馆门口");
-        intent.setStatus(IntentStatus.CREATED);
+        intent.setStatus(status);
         intent.setCreatedAt(createdAt);
         intentMapper.insert(intent);
         return intent.getId();
@@ -151,13 +151,15 @@ class SellerTradeFlowTest {
 
     @Test
     @Order(3)
-    void 订单页显示五种状态且可选按状态筛选() throws Exception {
+    void 订单页显示七种状态且可选按状态筛选() throws Exception {
         String html = mockMvc.perform(asSeller(get("/admin/intents/" + productId)))
                 .andExpect(status().isOk())
                 .andExpect(view().name("portal/seller-intents"))
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
-        // B.1.1：页面必须能区分五种状态（筛选条上都有）
+        // C.1：原五态之外再加「待支付」「已支付」，筛选条上都要有
+        assertThat(html).contains("待支付");
+        assertThat(html).contains("已支付");
         assertThat(html).contains("客户下单");
         assertThat(html).contains("商家确认");
         assertThat(html).contains("备货完成");
@@ -247,15 +249,15 @@ class SellerTradeFlowTest {
     @Test
     @Order(8)
     void 按状态筛选只显示该状态的订单() throws Exception {
-        // 此时：甲 completed、乙 cancelled、丙 created
-        String onlyCreated = mockMvc.perform(
-                        asSeller(get("/admin/intents/" + productId).param("status", "created")))
+        // 此时：甲 completed、乙 cancelled、丙 pending_payment
+        String onlyPending = mockMvc.perform(
+                        asSeller(get("/admin/intents/" + productId).param("status", "pending_payment")))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
-        assertThat(onlyCreated).contains("买家丙");
-        assertThat(onlyCreated).as("已完成的单不该出现在「客户下单」筛选里").doesNotContain("买家甲");
-        assertThat(onlyCreated).doesNotContain("买家乙");
+        assertThat(onlyPending).contains("买家丙");
+        assertThat(onlyPending).as("已完成的单不该出现在「待支付」筛选里").doesNotContain("买家甲");
+        assertThat(onlyPending).doesNotContain("买家乙");
 
         String onlyCancelled = mockMvc.perform(
                         asSeller(get("/admin/intents/" + productId).param("status", "cancelled")))

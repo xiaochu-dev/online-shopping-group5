@@ -18,8 +18,8 @@
         <h2>订单支付</h2>
 
         <p class="muted">
-            本系统为<strong>模拟支付</strong>，点击「模拟支付」即等价于支付宝支付成功回调，
-            不会产生真实扣款。
+            本系统为<strong>模拟支付</strong>，选定付款方式后点「确认支付」即视为付款成功，
+            不会产生真实扣款。付款后订单转为「已支付」，商家才能确认订单。
         </p>
 
         <table class="table" style="margin-top:12px;">
@@ -30,7 +30,8 @@
             </tr>
             <tr>
                 <td>应付金额</td>
-                <td><span class="price" th:text="'¥ ' + ${payment.amountYuan}">¥ 0.00</span></td>
+                <td><span class="price" th:text="'¥ ' + ${payment.amountYuan}">¥ 0.00</span>
+                    <span class="muted">（订单内各明细单价 × 数量之和，不含运费）</span></td>
             </tr>
             <tr>
                 <td>支付单号</td>
@@ -46,6 +47,10 @@
                           th:text="${payment.statusLabel}">其他</span>
                 </td>
             </tr>
+            <tr th:if="${payment.channel != null}">
+                <td>付款方式</td>
+                <td th:text="${payment.channelLabel}">支付宝</td>
+            </tr>
             <tr th:if="${payment.paidAt != null}">
                 <td>支付时间</td>
                 <td th:text="${payment.paidAtText}">2026-11-03 21:30</td>
@@ -57,23 +62,29 @@
             </tbody>
         </table>
 
-        <!-- 待支付：显示「模拟支付」按钮 -->
+        <!-- 待支付：四种付款方式 + 确认支付 -->
         <form th:if="${payment.pending}" method="post"
               th:action="@{'/pay/' + ${payment.intentId} + '/pay'}"
               style="margin-top:16px;">
-            <button type="submit" class="btn btn-primary btn-block">模拟支付（¥ <span th:text="${payment.amountYuan}">0.00</span>）</button>
+            <div class="muted" style="margin-bottom:8px;">选择付款方式</div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
+                <label th:each="c, it : ${channels}" class="btn btn-sm"
+                       style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+                    <input type="radio" name="channel" th:value="${c.value}" th:checked="${it.index == 0}">
+                    <span th:text="${c.label}">支付宝</span>
+                </label>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block">确认支付（¥ <span th:text="${payment.amountYuan}">0.00</span>）</button>
         </form>
 
-        <!-- 已支付：显示「申请退款」按钮 -->
-        <form th:if="${payment.paid}" method="post"
-              th:action="@{'/pay/' + ${payment.intentId} + '/refund'}"
-              style="margin-top:16px;">
-            <button type="submit" class="btn btn-danger btn-block">申请退款</button>
-        </form>
+        <!-- 已支付：退款只能通过取消订单发起，避免「钱退了单还活着」 -->
+        <p class="muted" th:if="${payment.paid}" style="margin-top:16px;">
+            已支付。如需退款，请在「我的订单」里取消该订单——发货前取消会把钱原路退回本次付款的渠道。
+        </p>
 
         <!-- 已退款：提示终态 -->
         <p class="muted" th:if="${payment.refunded}" style="margin-top:16px;">
-            该订单已退款，交易视为失败。
+            该订单已退款，款项已原路退回。
         </p>
     </div>
 

@@ -2,6 +2,7 @@ package com.group5.shop;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -19,6 +20,7 @@ import java.nio.file.Path;
  * @author 胡成溯（组长）
  */
 @SpringBootApplication
+@EnableScheduling
 public class ShopApplication {
 
     /** 数据库文件所在目录，与 application.yml 中 jdbc:sqlite:./data/shop.db 保持一致。 */

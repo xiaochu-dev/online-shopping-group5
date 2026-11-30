@@ -31,13 +31,16 @@ CREATE TABLE IF NOT EXISTS intent
     phone         TEXT    NOT NULL DEFAULT '',    -- 下单时的电话快照，不校验格式
     trade_address TEXT    NOT NULL DEFAULT '',    -- 下单时的交易地点快照
     token_code    TEXT,                           -- 基线兜底，新单为 NULL
-    -- 状态机：created → confirmed → prepared → shipped → completed
-    --        客户在 shipped 之前可取消，商家在 completed 之前可取消，取消落 cancelled（终局）
-    status        TEXT    NOT NULL DEFAULT 'created'
-        CHECK (status IN ('created', 'confirmed', 'prepared', 'shipped', 'completed', 'cancelled',
+    -- 状态机（C.1 起七流转 + 一终局）：
+    --   created → pending_payment → paid → confirmed → prepared → shipped → completed
+    --   客户在 shipped 之前可取消；商家在 completed 之前可取消；系统只在待支付超时时取消
+    --   取消落 cancelled（终局）
+    status        TEXT    NOT NULL DEFAULT 'pending_payment'
+        CHECK (status IN ('created', 'pending_payment', 'paid',
+                          'confirmed', 'prepared', 'shipped', 'completed', 'cancelled',
                           'pending', 'trading', 'success', 'failed')),
-    -- 谁取消的：buyer / seller；未取消为 NULL。存量 failed 单无法区分，迁为 NULL
-    cancelled_by  TEXT CHECK (cancelled_by IN ('buyer', 'seller')),
+    -- 谁取消的：buyer / seller / system（待支付超时）；未取消为 NULL
+    cancelled_by  TEXT CHECK (cancelled_by IN ('buyer', 'seller', 'system')),
     cancelled_at  INTEGER,
     -- 以下三列 B 起停用：结果已由 status 表达（记录 §五）。保留列是为了存量数据可查，新单不写
     trade_result  TEXT CHECK (trade_result IN ('success', 'failed')),

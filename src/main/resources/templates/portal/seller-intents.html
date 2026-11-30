@@ -30,12 +30,22 @@
         </div>
     </div>
 
-    <!-- 五态筛选：B.1.1「订单含 5 个状态，页面上能按状态筛选」 -->
+    <!-- 七态筛选：C.1 起「待支付 → 已支付」也算订单状态，商家只看已付款的单是否能推进 -->
     <div class="card">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <a class="btn btn-sm"
                th:classappend="${statusFilter == null} ? 'btn-primary' : ''"
                th:href="@{'/admin/intents/' + ${product.id}}">全部</a>
+            <a class="btn btn-sm"
+               th:classappend="${statusFilter == 'pending_payment'} ? 'btn-primary' : ''"
+               th:href="@{'/admin/intents/' + ${product.id}(status='pending_payment')}">
+                待支付 <span th:text="${statusCounts.get('pending_payment')} ?: 0">0</span>
+            </a>
+            <a class="btn btn-sm"
+               th:classappend="${statusFilter == 'paid'} ? 'btn-primary' : ''"
+               th:href="@{'/admin/intents/' + ${product.id}(status='paid')}">
+                已支付 <span th:text="${statusCounts.get('paid')} ?: 0">0</span>
+            </a>
             <a class="btn btn-sm"
                th:classappend="${statusFilter == 'created'} ? 'btn-primary' : ''"
                th:href="@{'/admin/intents/' + ${product.id}(status='created')}">
@@ -118,8 +128,8 @@
                 <td>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
 
-                        <!-- 商家推进一步：五态里每次只走一格 -->
-                        <form th:if="${row.status == 'created'}"
+                        <!-- 商家推进一步：只有已支付的单才能推进，待支付的等客户付款 -->
+                        <form th:if="${row.status == 'paid'}"
                               method="post" th:action="@{'/admin/intents/' + ${row.id} + '/advance'}"
                               class="inline-form">
                             <!-- 回跳用：从哪个商品页进来的回哪个页，状态筛选也带着 -->
@@ -127,6 +137,7 @@
                             <input type="hidden" name="status" th:value="${statusFilter}">
                             <button type="submit" class="btn btn-sm btn-primary">确认订单</button>
                         </form>
+                        <span class="muted" th:if="${row.status == 'pending_payment'}">等待客户付款</span>
                         <form th:if="${row.status == 'confirmed'}"
                               method="post" th:action="@{'/admin/intents/' + ${row.id} + '/advance'}"
                               class="inline-form">

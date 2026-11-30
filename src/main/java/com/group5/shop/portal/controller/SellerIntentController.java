@@ -184,14 +184,15 @@ public class SellerIntentController {
         return url.append('?').append(query).toString();
     }
 
-    /** 只接受五种流转态与 cancelled，其他值视为「不筛选」，避免把任意串拼进 SQL */
+    /** 只接受七种流转态与 cancelled，其他值视为「不筛选」，避免把任意串拼进 SQL */
     private String normalizeStatus(String status) {
         if (status == null || status.isBlank()) {
             return null;
         }
         String value = status.trim();
         return switch (value) {
-            case IntentStatus.CREATED, IntentStatus.CONFIRMED, IntentStatus.PREPARED,
+            case IntentStatus.CREATED, IntentStatus.PENDING_PAYMENT, IntentStatus.PAID,
+                 IntentStatus.CONFIRMED, IntentStatus.PREPARED,
                  IntentStatus.SHIPPED, IntentStatus.COMPLETED, IntentStatus.CANCELLED -> value;
             default -> null;
         };

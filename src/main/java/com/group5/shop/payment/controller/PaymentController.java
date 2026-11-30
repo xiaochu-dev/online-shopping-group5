@@ -3,6 +3,7 @@ package com.group5.shop.payment.controller;
 import com.group5.shop.buyer.context.BuyerContext;
 import com.group5.shop.buyer.domain.Buyer;
 import com.group5.shop.common.exception.BusinessException;
+import com.group5.shop.payment.constant.PaymentChannel;
 import com.group5.shop.payment.domain.Payment;
 import com.group5.shop.payment.service.PaymentService;
 import com.group5.shop.portal.domain.Intent;
@@ -29,9 +30,13 @@ import java.nio.charset.StandardCharsets;
  *   <caption>路由</caption>
  *   <tr><th>方法</th><th>路径</th><th>功能</th></tr>
  *   <tr><td>GET</td><td>/pay/{intentId}</td><td>支付页（自动生成支付单，幂等）</td></tr>
- *   <tr><td>POST</td><td>/pay/{intentId}/pay</td><td>模拟支付（等价支付宝支付成功回调）</td></tr>
- *   <tr><td>POST</td><td>/pay/{intentId}/refund</td><td>申请退款</td></tr>
+ *   <tr><td>POST</td><td>/pay/{intentId}/pay</td><td>模拟支付（选渠道 → 付款成功）</td></tr>
  * </table>
+ *
+ * <p><b>为什么没有自助退款路由</b>：C.1 的退款只有两个触发点——客户在发货前取消、
+ * 商家在完成前取消，两者都走 {@code OrderStatusService.cancel*}，退款在同一事务里
+ * 原路退回。单独再开一个「申请退款」按钮会造出「钱退了、订单还在已支付」的中间态，
+ * 所以这笔按钮在迭代 5 撤掉了。</p>
  *
  * <p>动作成功后统一 {@code Post/Redirect/Get} 回支付页并带 {@code msg} / {@code error}，
  * 失败也回支付页就地提示，不抛到全局错误页——买家最常见的失败是「重复支付 / 状态已变」，
@@ -83,6 +88,7 @@ public class PaymentController {
         Payment payment = paymentService.createPayment(intentId, buyer);
         model.addAttribute("payment", payment);
         model.addAttribute("productName", productNameOf(intentId));
+        model.addAttribute("channels", PaymentChannel.options());
         model.addAttribute("msg", msg);
         model.addAttribute("error", error);
         model.addAttribute("buyerName", buyer.getUsername());
@@ -90,33 +96,23 @@ public class PaymentController {
     }
 
     // ==================================================================
-    // 模拟支付（支付宝支付成功回调）
+    // 模拟支付（选渠道 → 付款成功）
     // ==================================================================
 
-    /** 模拟支付成功：支付单 pending → paid，订单 pending → success（自动完成） */
+    /**
+     * 模拟支付成功：支付单 {@code pending → paid}，订单 {@code pending_payment → paid}（C.1）。
+     *
+     * @param channel 支付渠道，四种之一；缺省时在支付页提示重新选择
+     */
     @PostMapping("/pay/{intentId}/pay")
-    public String pay(@PathVariable("intentId") Long intentId) {
+    public String pay(@PathVariable("intentId") Long intentId,
+                      @RequestParam(value = "channel", required = false) String channel) {
         Buyer buyer = buyerContext.current();
         if (buyer == null) {
             return "redirect:" + BUYER_LOGIN_PATH + "?redirect=" + encode("/pay/" + intentId);
         }
-        return act(intentId, () -> paymentService.mockPayCallback(intentId, buyer),
-                "支付成功，订单已完成。可在「我的订单」查看。");
-    }
-
-    // ==================================================================
-    // 申请退款
-    // ==================================================================
-
-    /** 申请退款：支付单 paid → refunding → refunded，订单 success → failed */
-    @PostMapping("/pay/{intentId}/refund")
-    public String refund(@PathVariable("intentId") Long intentId) {
-        Buyer buyer = buyerContext.current();
-        if (buyer == null) {
-            return "redirect:" + BUYER_LOGIN_PATH + "?redirect=" + encode("/pay/" + intentId);
-        }
-        return act(intentId, () -> paymentService.refund(intentId, buyer),
-                "退款成功，订单已回退为失败。");
+        return act(intentId, () -> paymentService.mockPayCallback(intentId, buyer, channel),
+                "支付成功，订单已转为「已支付」，商家可以确认了。");
     }
 
     // ==================================================================
