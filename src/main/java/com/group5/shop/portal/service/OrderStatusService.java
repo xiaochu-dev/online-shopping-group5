@@ -10,7 +10,8 @@ import com.group5.shop.portal.domain.Intent;
 import com.group5.shop.portal.domain.IntentMapper;
 import com.group5.shop.portal.domain.OrderLine;
 import com.group5.shop.portal.domain.OrderLineMapper;
-import com.group5.shop.portal.port.StockBatchPort;import com.group5.shop.product.domain.Product;
+import com.group5.shop.portal.port.StockBatchPort;
+import com.group5.shop.product.domain.Product;
 import com.group5.shop.product.domain.ProductMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
@@ -20,30 +21,7 @@ import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 订单状态机（T4-03）：五态推进 + 两条取消关闸线 + 越权与非法跳转拦截。
- *
- * <h2>唯一的状态写入口</h2>
- * <p>本类是 {@code intent.status} 的<b>唯一写入口</b>。卖家页、买家页、支付回调都不许
- * 直接改状态，必须走这里——否则「谁在什么条件下能改」这条规则会被复制到 N 个地方，
- * 改一次规则就要改 N 处，必然漏。</p>
- *
- * <h2>两条关闸线（B.1.2 / B.1.3）</h2>
- * <pre>
- *   created ──商家确认──→ confirmed ──备货完成──→ prepared ──开始发货──→ shipped ──交易完成──→ completed
- *      │                     │                      │                        │
- *      └── 客户可取消 ────────┴──────────────────────┘                        │
- *                                            客户到此为止，不可再取消 ───────┘
- *      商家从 created 到 shipped 都可以取消（完成前），completed / cancelled 之后都不行
- * </pre>
- *
- * <h2>取消为什么要回补库存</h2>
- * <p>B 的库存口径是「下单即扣、取消回补」（11-15 答复 Q2）。回补只对<b>有明细行</b>的订单做：
- * 迭代 1~3 的老意向单从来没有扣过库存，若照 Q2 无条件 +1，库存会凭空变多。
- * 这条判断写在这里而不是交给商品域，是因为「这张单到底扣没扣过」只有订单域知道。</p>
- *
- * @author 周到（迭代 4 · T4-03）
- */
+/** 订单流转与取消。支付、商家确认、发货和买家收货各有独立入口。 */
 @Service
 public class OrderStatusService {
 
@@ -75,41 +53,48 @@ public class OrderStatusService {
     }
 
     // ==================================================================
-    // 商家推进：每次一步，自动算下一态
+    // 订单确认、发货与收货
     // ==================================================================
 
-    /**
-     * 商家推进一步：确认 → 备货完成 → 开始发货 → 交易完成。
-     *
-     * <p>只允许「沿链走一步」：跳级（created → shipped）、倒退、终局后再推进都会被拒。
-     * 目标状态由 {@link IntentStatus#next(String)} 算出，调用方不需要（也不允许）自己指定，
-     * 这样「能不能跳级」就不存在被绕过的可能。</p>
-     *
-     * @param intentId 订单 id
-     * @param sellerId 当前登录卖家 id
-     * @return 推进后的订单
-     * @throws BusinessException 订单不存在、不属于该卖家、已在终局、或并发下状态已变
-     */
     @Transactional
     public Intent advance(Long intentId, Long sellerId) {
         Intent intent = requireSellerOrder(intentId, sellerId);
-        String from = intent.getStatus();
-        String to = IntentStatus.next(from);
-        if (to == null) {
-            throw new BusinessException(ErrorCode.PARAM_INVALID,
-                    "当前状态「" + IntentStatus.labelOf(from) + "」不能再往后推进");
+        if (!IntentStatus.PAID.equals(intent.getStatus())) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "只有已支付的订单才能确认");
         }
+        return move(intent, IntentStatus.CONFIRMED, null);
+    }
 
-        Intent patch = new Intent();
-        patch.setStatus(to);
-        if (IntentStatus.COMPLETED.equals(to)) {
-            patch.setFinishedAt(TimeUtils.nowMillis());
+    @Transactional
+    public void markShipped(Long intentId, Long sellerId, String expectedStatus) {
+        Intent intent = requireSellerOrder(intentId, sellerId);
+        if (!intent.getStatus().equals(expectedStatus)
+                || !(IntentStatus.canChooseDelivery(expectedStatus) || IntentStatus.SHIPPED.equals(expectedStatus))) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "订单当前无法发货，请刷新后重试");
         }
-        int updated = transit(intentId, from, patch);
-        if (updated != 1) {
+        move(intent, IntentStatus.SHIPPED, null);
+    }
+
+    @Transactional
+    public void markReceived(Long intentId, Long buyerId, long receivedAt) {
+        Intent intent = requireIntent(intentId);
+        if (buyerId == null || !buyerId.equals(intent.getBuyerId())) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "订单不存在或不属于当前客户");
+        }
+        if (!IntentStatus.SHIPPED.equals(intent.getStatus())) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "该订单当前无法确认收货");
+        }
+        move(intent, IntentStatus.COMPLETED, receivedAt);
+    }
+
+    private Intent move(Intent intent, String status, Long finishedAt) {
+        Intent patch = new Intent();
+        patch.setStatus(status);
+        patch.setFinishedAt(finishedAt);
+        if (transit(intent.getId(), intent.getStatus(), patch) != 1) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "订单状态已变化，请刷新后重试");
         }
-        return intentMapper.selectById(intentId);
+        return intentMapper.selectById(intent.getId());
     }
 
     // ==================================================================

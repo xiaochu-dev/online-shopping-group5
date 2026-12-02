@@ -21,7 +21,7 @@ import java.util.Map;
  * <p><b>归属说明</b>：按《迭代4-挑战B-任务工作表》的端口约定，消费方（配送）定义接口、
  * 提供方（订单）实现。本文件由胡成溯代写，<b>订单域 owner（周到）可自由重写</b>，
  * 只要守住三条：① 只返回配送需要的字段，不暴露 {@code Intent} 实体；
- * ② 发货前校验「订单属于该卖家且处于备货完成」；③ 推进复用既有状态机，不绕过它直接改库。</p>
+ * ② 按买卖双方身份查询订单；③ 由订单状态机更新发货和收货状态。</p>
  *
  * <p><b>为什么用 JdbcTemplate 而不是给 {@code IntentMapper} 加方法</b>：
  * 加方法要改订单域的 Mapper，属于跨模块改文件；这里只新增一个适配器文件，
@@ -95,14 +95,23 @@ public class OrderShipAdapter implements OrderShipPort {
     }
 
     @Override
-    public void markShipped(Long intentId, Long sellerId) {
-        OrderBrief brief = findOwned(intentId, sellerId);
-        if (!IntentStatus.PREPARED.equals(brief.status())) {
-            throw new BusinessException(ErrorCode.PARAM_INVALID,
-                    "只有「备货完成」的订单才能发货，当前状态：" + IntentStatus.labelOf(brief.status()));
+    public OrderBrief findOwnedByBuyer(Long intentId, Long buyerId) {
+        String sql = "SELECT " + COLUMNS + " FROM intent i WHERE i.id = ? AND i.buyer_id = ?";
+        List<Map<String, Object>> list = jdbc.queryForList(sql, intentId, buyerId);
+        if (list.isEmpty()) {
+            throw new BusinessException(ErrorCode.NOT_FOUND, "订单不存在或不属于当前账号");
         }
-        // 复用既有状态机：prepared → shipped，带状态条件更新，并发下第二次推进会失败
-        orderStatusService.advance(intentId, sellerId);
+        return mapRow(list.get(0));
+    }
+
+    @Override
+    public void markShipped(Long intentId, Long sellerId, String expectedStatus) {
+        orderStatusService.markShipped(intentId, sellerId, expectedStatus);
+    }
+
+    @Override
+    public void markReceived(Long intentId, Long buyerId, long receivedAt) {
+        orderStatusService.markReceived(intentId, buyerId, receivedAt);
     }
 
     // ==================================================================
@@ -130,7 +139,7 @@ public class OrderShipAdapter implements OrderShipPort {
                 status,
                 row.get("created_at") == null ? 0L : num(row.get("created_at")),
                 itemsText(intentId),
-                IntentStatus.PREPARED.equals(status));
+                IntentStatus.canChooseDelivery(status));
     }
 
     /** 明细摘要：优先用 order_item（多件订单），老单没有明细时退回首个商品名 */

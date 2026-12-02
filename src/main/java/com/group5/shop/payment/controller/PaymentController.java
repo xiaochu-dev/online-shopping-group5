@@ -87,7 +87,9 @@ public class PaymentController {
 
         Payment payment = paymentService.createPayment(intentId, buyer);
         model.addAttribute("payment", payment);
-        model.addAttribute("productName", productNameOf(intentId));
+        Intent order = intentMapper.selectById(intentId);
+        model.addAttribute("order", order);
+        model.addAttribute("productName", productNameOf(order));
         model.addAttribute("channels", PaymentChannel.options());
         model.addAttribute("msg", msg);
         model.addAttribute("error", error);
@@ -130,8 +132,7 @@ public class PaymentController {
     }
 
     /** 支付页展示商品名：意向 → 商品，商品不存在给兜底文案 */
-    private String productNameOf(Long intentId) {
-        Intent intent = intentMapper.selectById(intentId);
+    private String productNameOf(Intent intent) {
         if (intent == null) {
             return "（订单不存在）";
         }

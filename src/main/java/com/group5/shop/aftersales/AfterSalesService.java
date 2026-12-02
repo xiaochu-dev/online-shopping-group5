@@ -42,7 +42,7 @@ public class AfterSalesService {
 
     static boolean canApply(String status) {
         String currentStatus = IntentStatus.fromLegacy(status);
-        return IntentStatus.SHIPPED.equals(currentStatus) || IntentStatus.COMPLETED.equals(currentStatus);
+        return IntentStatus.COMPLETED.equals(currentStatus);
     }
 
     Optional<Long> existing(long buyerId, long orderId, long productId) {
@@ -69,7 +69,7 @@ public class AfterSalesService {
                         rs.getLong("seller_id"), rs.getString("product_name"), rs.getInt("quantity")))
                 .optional().orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "未找到该订单商品"));
         if (!canApply(purchase.status())) {
-            throw invalid("已发货或交易完成的订单可以申请售后");
+            throw invalid("交易完成后可以申请售后");
         }
         return purchase;
     }

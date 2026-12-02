@@ -10,7 +10,7 @@
 </th:block>
 <main class="container">
     <h2 th:text="${sellerView ? '售后管理' : '我的售后'}">售后</h2>
-    <p th:unless="${sellerView}">可在<a th:href="@{/my/orders}">我的订单</a>中为已发货或已完成的商品申请售后。</p>
+    <p th:unless="${sellerView}">可在<a th:href="@{/my/orders}">我的订单</a>中为交易完成的商品申请售后。</p>
     <section class="card">
         <p class="muted" th:if="${pageResult.total == 0}">暂无售后申请。</p>
         <div style="overflow-x:auto" th:if="${pageResult.total > 0}">

@@ -39,7 +39,7 @@
             <a class="btn btn-sm"
                th:classappend="${statusFilter == 'pending_payment'} ? 'btn-primary' : ''"
                th:href="@{'/admin/intents/' + ${product.id}(status='pending_payment')}">
-                待支付 <span th:text="${statusCounts.get('pending_payment')} ?: 0">0</span>
+                买家未支付 <span th:text="${statusCounts.get('pending_payment')} ?: 0">0</span>
             </a>
             <a class="btn btn-sm"
                th:classappend="${statusFilter == 'paid'} ? 'btn-primary' : ''"
@@ -64,7 +64,7 @@
             <a class="btn btn-sm"
                th:classappend="${statusFilter == 'shipped'} ? 'btn-primary' : ''"
                th:href="@{'/admin/intents/' + ${product.id}(status='shipped')}">
-                开始发货 <span th:text="${statusCounts.get('shipped')} ?: 0">0</span>
+                等待收货 <span th:text="${statusCounts.get('shipped')} ?: 0">0</span>
             </a>
             <a class="btn btn-sm"
                th:classappend="${statusFilter == 'completed'} ? 'btn-primary' : ''"
@@ -121,8 +121,8 @@
                 <td th:text="${row.createdAtText}">2026-11-16 10:00</td>
                 <td>
                     <span class="tag" th:classappend="${row.statusCss}"
-                          th:text="${row.statusLabel}">客户下单</span>
-                    <div class="muted" th:if="${row.status == 'cancelled'}"
+                          th:text="${row.sellerStatusLabel}">客户下单</span>
+                    <div class="muted" th:if="${row.status == 'cancelled' and row.cancelledBy != 'buyer'}"
                          th:text="${row.cancelText}">您已取消</div>
                 </td>
                 <td>
@@ -137,29 +137,16 @@
                             <input type="hidden" name="status" th:value="${statusFilter}">
                             <button type="submit" class="btn btn-sm btn-primary">确认订单</button>
                         </form>
-                        <span class="muted" th:if="${row.status == 'pending_payment'}">等待客户付款</span>
-                        <form th:if="${row.status == 'confirmed'}"
-                              method="post" th:action="@{'/admin/intents/' + ${row.id} + '/advance'}"
-                              class="inline-form">
-                            <!-- 回跳用：从哪个商品页进来的回哪个页，状态筛选也带着 -->
-                            <input type="hidden" name="productId" th:value="${product.id}">
-                            <input type="hidden" name="status" th:value="${statusFilter}">
-                            <button type="submit" class="btn btn-sm btn-primary">备货完成</button>
-                        </form>
-                        <form th:if="${row.status == 'prepared'}"
-                              method="post" th:action="@{'/admin/intents/' + ${row.id} + '/advance'}"
-                              class="inline-form">
-                            <input type="hidden" name="productId" th:value="${product.id}">
-                            <input type="hidden" name="status" th:value="${statusFilter}">
-                            <button type="submit" class="btn btn-sm btn-primary">开始发货</button>
-                        </form>
-                        <form th:if="${row.status == 'shipped'}"
-                              method="post" th:action="@{'/admin/intents/' + ${row.id} + '/advance'}"
-                              class="inline-form">
-                            <input type="hidden" name="productId" th:value="${product.id}">
-                            <input type="hidden" name="status" th:value="${statusFilter}">
-                            <button type="submit" class="btn btn-sm btn-success">交易完成</button>
-                        </form>
+                        <th:block th:if="${row.status == 'confirmed' or row.status == 'prepared' or missingDispatch.contains(row.id)}">
+                            <form method="post" th:action="@{/admin/intents/{id}/without-shipping(id=${row.id})}"
+                                  class="inline-form">
+                                <input type="hidden" name="productId" th:value="${product.id}">
+                                <input type="hidden" name="status" th:value="${statusFilter}">
+                                <button type="submit" class="btn btn-sm">无需发货</button>
+                            </form>
+                            <a class="btn btn-sm btn-primary"
+                               th:href="@{/admin/shipments/{id}(id=${row.id},productId=${product.id})}">线下发货</a>
+                        </th:block>
 
                         <!-- 商家取消：交易完成之前都可以，含已发货 -->
                         <form th:if="${row.isSellerCancellable()}"
@@ -172,8 +159,6 @@
                             <button type="submit" class="btn btn-sm btn-danger">取消订单</button>
                         </form>
 
-                        <span class="muted" th:if="${row.status == 'completed'}">已完成</span>
-                        <span class="muted" th:if="${row.status == 'cancelled'}">已取消</span>
                     </div>
                 </td>
             </tr>
@@ -181,12 +166,7 @@
         </table>
     </div>
 
-    <p class="muted">
-        说明（B.1.2 / B.1.3）：
-        客户可在「客户下单 / 商家确认 / 备货完成」三态取消，<strong>开始发货后客户不可取消</strong>；
-        商家在<strong>交易完成之前</strong>都可取消（含已发货）。取消是独立的终局状态，
-        与「交易完成」平级，取消后不再有后续流转。取消会把该订单占用的库存按件回补。
-    </p>
+    <p class="muted">买家收货后交易完成。买家可在发货前取消订单，商家可在交易完成前取消。</p>
 
 </div>
 </body>

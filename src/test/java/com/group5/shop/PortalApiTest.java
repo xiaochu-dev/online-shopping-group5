@@ -229,7 +229,7 @@ class PortalApiTest {
         mockMvc.perform(post("/products/{id}/intents", productOrder)
                         .cookie(loginCookie(BUYER_A)))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrlPattern("/products/" + productOrder + "?msg=*"));
+                .andExpect(redirectedUrlPattern("/pay/*"));
 
         Intent saved = intentMapper.selectActiveByProduct(productOrder).stream()
                 .filter(intent -> buyerAId.equals(intent.getBuyerId()))
@@ -264,13 +264,13 @@ class PortalApiTest {
         assertThat(html).contains("API 测试商品·A 的成交单");
         assertThat(html).as("A 不能看到 B 的订单").doesNotContain("API 测试商品·B 的成交单");
 
-        // 迭代 4 口径：进行中的单归入「进行中的订单」区块，不能混进「已结束的订单」；
+        // 迭代 4 口径：进行中的单归入「进行中的订单」区块，不能混进「已结束订单」；
         // 用两个区块标题的位置来判定归属。
         int activeHeading = html.indexOf("进行中的订单");
-        int finishedHeading = html.indexOf("已结束的订单");
+        int finishedHeading = html.indexOf("已结束订单");
         int pendingProduct = html.indexOf("API 测试商品·真实下单");
         assertThat(activeHeading).as("页面应有「进行中的订单」区块").isGreaterThan(-1);
-        assertThat(finishedHeading).as("页面应有「已结束的订单」区块").isGreaterThan(-1);
+        assertThat(finishedHeading).as("页面应有「已结束订单」区块").isGreaterThan(-1);
         assertThat(pendingProduct)
                 .as("进行中的单应显示在「进行中」区块内，而非「已结束」区块")
                 .isGreaterThan(activeHeading)

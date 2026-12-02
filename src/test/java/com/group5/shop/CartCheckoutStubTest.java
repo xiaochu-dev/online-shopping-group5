@@ -190,7 +190,7 @@ class CartCheckoutStubTest {
 
         MvcResult result = mockMvc.perform(post("/cart/checkout").cookie(cookie))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrlPattern("/my/orders?msg=*"))
+                .andExpect(redirectedUrlPattern("/pay/*?msg=*"))
                 .andReturn();
 
         assertThat(result.getResponse().getRedirectedUrl())
@@ -226,7 +226,7 @@ class CartCheckoutStubTest {
         mockMvc.perform(post("/cart/checkout").cookie(cookie)
                         .param("cartIds", String.valueOf(checkoutId)))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrlPattern("/my/orders?msg=*"));
+                .andExpect(redirectedUrlPattern("/pay/*?msg=*"));
 
         assertThat(cartMapper.selectById(checkoutId)).as("已结算的条目应被移除").isNull();
         assertThat(cartMapper.selectById(keepId)).as("未勾选的条目应保留").isNotNull();

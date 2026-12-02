@@ -1,6 +1,8 @@
 package com.group5.shop.shipping.view;
 
 import com.group5.shop.common.util.TimeUtils;
+import com.group5.shop.shipping.domain.Shipment;
+import com.group5.shop.shipping.port.OrderShipPort.OrderBrief;
 import com.group5.shop.shipping.service.ShipmentService.ShipmentView;
 import com.group5.shop.shipping.service.TrackingService.TrackingEvent;
 
@@ -148,14 +150,18 @@ public final class ShipmentViews {
         private final String itemsText;
         private final String createdAtText;
 
-        public Pending(ShipmentView view) {
-            this.intentId = view.order().intentId();
-            this.orderNo = view.order().orderNo();
-            this.buyerName = view.order().buyerName();
-            this.phone = view.order().phone();
-            this.address = view.order().address();
-            this.itemsText = view.order().itemsText();
-            this.createdAtText = TimeUtils.formatDateTime(view.order().createdAt());
+        public Pending(OrderBrief order) {
+            this.intentId = order.intentId();
+            this.orderNo = order.orderNo();
+            this.buyerName = order.buyerName();
+            this.phone = order.phone();
+            this.address = order.address();
+            this.itemsText = order.itemsText();
+            this.createdAtText = TimeUtils.formatDateTime(order.createdAt());
+        }
+
+        public String getTrackingNo() {
+            return Shipment.trackingNoFor(intentId);
         }
 
         public Long getIntentId() {

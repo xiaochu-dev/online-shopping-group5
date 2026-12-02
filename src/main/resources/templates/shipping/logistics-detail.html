@@ -69,9 +69,15 @@
     </div>
 
     <div class="action-block">
+        <form th:if="${canReceive}" method="post" class="inline-form"
+              th:action="@{/my/orders/{id}/receive(id=${intentId})}">
+            <button type="submit" class="btn btn-sm btn-primary">签收</button>
+        </form>
         <a class="btn btn-sm" th:href="@{/my/logistics}">返回物流列表</a>
         <a class="btn btn-sm" th:href="@{/my/orders}">我的订单</a>
     </div>
 </div>
+<script th:if="${refreshMillis > 0}" th:attr="data-refresh-ms=${refreshMillis}"
+        th:src="@{/js/order-refresh.js}" defer></script>
 </body>
 </html>

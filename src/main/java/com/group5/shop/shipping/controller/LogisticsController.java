@@ -3,11 +3,8 @@ package com.group5.shop.shipping.controller;
 import com.group5.shop.buyer.context.BuyerContext;
 import com.group5.shop.buyer.domain.Buyer;
 import com.group5.shop.common.exception.BusinessException;
-import com.group5.shop.common.util.TimeUtils;
-import com.group5.shop.shipping.domain.Shipment;
 import com.group5.shop.shipping.service.ShipmentService;
 import com.group5.shop.shipping.service.ShipmentService.ShipmentView;
-import com.group5.shop.shipping.service.TrackingService;
 import com.group5.shop.shipping.view.ShipmentViews;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -37,14 +34,11 @@ import java.util.List;
 public class LogisticsController {
 
     private final ShipmentService shipmentService;
-    private final TrackingService trackingService;
     private final BuyerContext buyerContext;
 
     public LogisticsController(ShipmentService shipmentService,
-                               TrackingService trackingService,
                                BuyerContext buyerContext) {
         this.shipmentService = shipmentService;
-        this.trackingService = trackingService;
         this.buyerContext = buyerContext;
     }
 
@@ -60,9 +54,10 @@ public class LogisticsController {
         if (buyer == null) {
             return redirectToLogin("/my/logistics");
         }
-        List<ShipmentViews.Row> rows = shipmentService.forBuyer(buyer.getId()).stream()
-                .map(ShipmentViews.Row::new).toList();
-        model.addAttribute("rows", rows);
+        List<ShipmentView> shipments = shipmentService.forBuyer(buyer.getId());
+        model.addAttribute("rows", shipments.stream().map(ShipmentViews.Row::new).toList());
+        model.addAttribute("refreshMillis", shipments.stream().mapToLong(ShipmentView::refreshMillis)
+                .filter(delay -> delay > 0).min().orElse(0));
         model.addAttribute("buyerName", buyer.getUsername());
         return "shipping/logistics";
     }
@@ -82,10 +77,11 @@ public class LogisticsController {
         }
         try {
             ShipmentView view = shipmentService.detailForBuyer(buyer.getId(), intentId);
-            Shipment shipment = view.shipment();
             model.addAttribute("detail", new ShipmentViews.Detail(view));
-            model.addAttribute("events", trackingService.timeline(shipment, TimeUtils.nowMillis())
-                    .stream().map(ShipmentViews.Event::new).toList());
+            model.addAttribute("events", view.events().stream().map(ShipmentViews.Event::new).toList());
+            model.addAttribute("intentId", intentId);
+            model.addAttribute("canReceive", view.canReceive());
+            model.addAttribute("refreshMillis", view.refreshMillis());
             model.addAttribute("buyerName", buyer.getUsername());
             return "shipping/logistics-detail";
         } catch (BusinessException e) {

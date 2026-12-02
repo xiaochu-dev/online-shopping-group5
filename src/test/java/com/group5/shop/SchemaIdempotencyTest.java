@@ -92,7 +92,7 @@ class SchemaIdempotencyTest {
                 "SELECT name FROM sqlite_master WHERE type = 'table' "
                         + "AND name NOT LIKE 'sqlite_%' ORDER BY name", String.class);
         assertEquals(List.of("after_sales_image", "after_sales_request", "buyer", "buyer_address",
-                "cart", "category", "favorite", "intent",
+                "cart", "category", "favorite", "intent", "order_delivery",
                 "order_item", "payment", "product", "product_image", "seller", "shipment",
                 "stock_restore"), tables);
 

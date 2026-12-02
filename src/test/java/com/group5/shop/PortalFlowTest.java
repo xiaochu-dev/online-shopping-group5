@@ -295,16 +295,17 @@ class PortalFlowTest {
     @Test
     @Order(10)
     void 已登录下单成功并落库买家快照() throws Exception {
-        mockMvc.perform(post("/products/" + onSaleId + "/intents")
+        String paymentUrl = mockMvc.perform(post("/products/" + onSaleId + "/intents")
                         .param("tradeAddress", "三食堂门口"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrlPattern("/products/" + onSaleId + "?msg=*"));
+                .andReturn().getResponse().getRedirectedUrl();
 
         Intent saved = intentMapper.selectActiveByProduct(onSaleId).stream()
                 .filter(i -> BUYER_ID.equals(i.getBuyerId()))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("下单应写入一条待支付订单"));
 
+        assertThat(paymentUrl).isEqualTo("/pay/" + saved.getId());
         assertThat(saved.getStatus())
                 .as("C.1：下单落待支付").isEqualTo(IntentStatus.PENDING_PAYMENT);
         assertThat(saved.getBuyerName()).isEqualTo("测试客户");
@@ -322,7 +323,7 @@ class PortalFlowTest {
         // 复购与购物车多件下单都需要它，防连点改由页面与应用层处理
         mockMvc.perform(post("/products/" + onSaleId + "/intents"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrlPattern("/products/" + onSaleId + "?msg=*"));
+                .andExpect(redirectedUrlPattern("/pay/*"));
 
         long active = intentMapper.selectActiveByProduct(onSaleId).stream()
                 .filter(i -> BUYER_ID.equals(i.getBuyerId()))
@@ -338,7 +339,7 @@ class PortalFlowTest {
 
         mockMvc.perform(post("/products/" + textbookId + "/intents"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrlPattern("/products/" + textbookId + "?msg=*"));
+                .andExpect(redirectedUrlPattern("/pay/*"));
 
         Intent saved = intentMapper.selectActiveByProduct(textbookId).stream()
                 .filter(i -> OTHER_BUYER_ID.equals(i.getBuyerId()))

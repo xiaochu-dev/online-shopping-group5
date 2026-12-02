@@ -49,7 +49,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p><b>覆盖的两条主线</b>：</p>
  * <ol>
- *   <li><b>正向履约</b>：加购 → 结算（扣库存）→ 商家确认 → 备货完成 → 开始发货 → 交易完成；</li>
+ *   <li><b>正向履约</b>：加购 → 结算（扣库存）→ 商家确认 → 无需发货 → 买家确认收货 → 交易完成；</li>
  *   <li><b>取消回补</b>：下单扣到 0 触发自动下架 → 客户取消 → 库存回补且商品恢复在售；
  *       重复取消不得二次回补（台账去重）。</li>
  * </ol>
@@ -128,7 +128,7 @@ class CartEndToEndTest {
     // ==================================================================
 
     @Test
-    @DisplayName("多件下单后走完全链：待支付 → 已支付 → 确认 → 备货 → 发货 → 完成")
+    @DisplayName("多件下单后走完全链：待支付 → 已支付 → 确认 → 无需发货 → 买家收货")
     void 下单到完成的全链路() throws Exception {
         Long productId = insertProduct("E2E 商品·履约", 1200L, 5);
         Cookie cookie = loginCookie(BUYER);
@@ -139,7 +139,7 @@ class CartEndToEndTest {
                 .andExpect(status().isFound());
         mockMvc.perform(post("/cart/checkout").cookie(cookie))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrlPattern("/my/orders?msg=*"));
+                .andExpect(redirectedUrlPattern("/pay/*?msg=*"));
 
         // 2) 订单落库：状态「待支付」，明细 2 件，购物车清空，库存扣到 3
         Intent order = latestOrder();
@@ -162,12 +162,20 @@ class CartEndToEndTest {
                 .andExpect(redirectedUrlPattern("/pay/" + order.getId() + "?msg=*"));
         assertThat(intentMapper.selectById(order.getId()).getStatus()).isEqualTo(IntentStatus.PAID);
 
-        // 4) 商家登录后连点四次「推进」，逐态核对
         MockHttpSession sellerSession = loginSeller();
         assertThat(advance(order.getId(), sellerSession)).isEqualTo(IntentStatus.CONFIRMED);
-        assertThat(advance(order.getId(), sellerSession)).isEqualTo(IntentStatus.PREPARED);
-        assertThat(advance(order.getId(), sellerSession)).isEqualTo(IntentStatus.SHIPPED);
-        assertThat(advance(order.getId(), sellerSession)).isEqualTo(IntentStatus.COMPLETED);
+        mockMvc.perform(post("/admin/intents/" + order.getId() + "/without-shipping").session(sellerSession))
+                .andExpect(redirectedUrlPattern("/admin/intents/" + productId + "?msg=*"));
+        assertThat(intentMapper.selectById(order.getId()).getStatus()).isEqualTo(IntentStatus.SHIPPED);
+        String active = mockMvc.perform(get("/my/orders").cookie(cookie))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(active).contains("已发货", "确认收货").doesNotContain("/my/after-sales/new/", "查看物流");
+        mockMvc.perform(post("/my/orders/" + order.getId() + "/receive").cookie(cookie))
+                .andExpect(redirectedUrlPattern("/my/orders?msg=*"));
+        assertThat(intentMapper.selectById(order.getId()).getStatus()).isEqualTo(IntentStatus.COMPLETED);
+        String finished = mockMvc.perform(get("/my/orders").cookie(cookie))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(finished).contains("已结束订单", "交易完成", "/my/after-sales/new/" + order.getId() + "/" + productId);
 
         // 5) 完成后库存不再变化，订单明细保留
         assertThat(productMapper.selectById(productId).getStock()).isEqualTo(3);
@@ -190,7 +198,7 @@ class CartEndToEndTest {
                 .andExpect(status().isFound());
         mockMvc.perform(post("/cart/checkout").cookie(cookie))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrlPattern("/my/orders?msg=*"));
+                .andExpect(redirectedUrlPattern("/pay/*?msg=*"));
 
         Intent order = latestOrder();
         Product afterDeduct = productMapper.selectById(productId);
@@ -199,12 +207,17 @@ class CartEndToEndTest {
                 .as("扣到 0 应自动下架（B 的演示点之一）").isEqualTo(OFF_SHELF);
         assertThat(afterDeduct.getOffReason()).isEqualTo("auto");
 
-        // 2) 客户在「开始发货前」取消
+        String payment = mockMvc.perform(get("/pay/" + order.getId()).cookie(cookie))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(payment).contains("未支付", "/my/orders/" + order.getId() + "/cancel");
         mockMvc.perform(post("/my/orders/" + order.getId() + "/cancel").cookie(cookie))
                 .andExpect(status().isFound());
 
         Intent cancelled = intentMapper.selectById(order.getId());
         assertThat(cancelled.getStatus()).isEqualTo(IntentStatus.CANCELLED);
+        String sellerOrders = mockMvc.perform(get("/admin/intents/" + productId).session(loginSeller()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(sellerOrders).contains("买家已取消订单");
 
         Product afterRestore = productMapper.selectById(productId);
         assertThat(afterRestore.getStock()).as("取消后库存回补为 3").isEqualTo(3);
@@ -241,7 +254,7 @@ class CartEndToEndTest {
                 .andExpect(status().isFound());
         mockMvc.perform(post("/cart/checkout").cookie(cookie))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrlPattern("/my/orders?msg=*"));
+                .andExpect(redirectedUrlPattern("/pay/*?msg=*"));
 
         Intent order = latestOrder();
         assertThat(orderLineMapper.selectByIntentId(order.getId()))

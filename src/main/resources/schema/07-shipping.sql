@@ -48,3 +48,11 @@ CREATE TABLE IF NOT EXISTS shipment
 
 -- 买家查物流：按 intent_id 反查；卖家列表：按发货时间倒序
 CREATE INDEX IF NOT EXISTS idx_shipment_shipped ON shipment (shipped_at DESC);
+
+-- 发货方式和实际收货动作。历史运单可以没有此记录，签收时补齐。
+CREATE TABLE IF NOT EXISTS order_delivery
+(
+    intent_id        INTEGER PRIMARY KEY REFERENCES intent (id) ON DELETE CASCADE,
+    without_shipping INTEGER NOT NULL CHECK (without_shipping IN (0, 1)),
+    received_at      INTEGER
+);

@@ -7,6 +7,7 @@ import com.group5.shop.portal.domain.Intent;
 import com.group5.shop.portal.service.OrderStatusService;
 import com.group5.shop.portal.service.SellerIntentService;
 import com.group5.shop.product.domain.Product;
+import com.group5.shop.shipping.service.ShipmentService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,43 +19,23 @@ import org.springframework.web.util.UriUtils;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 
-/**
- * 卖家订单管理（T2-18 起；T4-03 / T4-04 改为五态）。
- *
- * <p><b>路径为什么在 {@code /admin/} 下</b>：操作者是卖家，鉴权来自账号模块，
- * 挂在 {@code /admin/**} 下可直接复用登录拦截器。代码包仍留在 {@code portal/}，
- * 因为 {@code intent} 表归订单域。</p>
- *
- * <table border="1">
- *   <caption>路由</caption>
- *   <tr><th>方法</th><th>路径</th><th>功能</th></tr>
- *   <tr><td>GET</td><td>/admin/intents</td><td>我的商品列表（含未完成订单数）</td></tr>
- *   <tr><td>GET</td><td>/admin/intents/{productId}?status=</td><td>某商品的订单，可按五态筛选</td></tr>
- *   <tr><td>POST</td><td>/admin/intents/{intentId}/advance</td><td>推进一步（确认 → 备货 → 发货 → 完成）</td></tr>
- *   <tr><td>POST</td><td>/admin/intents/{intentId}/cancel</td><td>商家取消（交易完成前）</td></tr>
- * </table>
- *
- * <p>迭代 3 的 {@code /confirm}、{@code /success}、{@code /fail}（含「塞回队尾」）三个
- * 动作随队列机制一起下线：B 里商家是「一次一步往前走」，取消是独立终局，
- * 没有「失败后塞回队尾」这种操作。</p>
- *
- * @author 周到（迭代 4 · T4-04）
- */
+/** 卖家按商品管理订单，确认后由配送模块登记发货，收货由买家操作。 */
 @Controller
 public class SellerIntentController {
 
     private final SellerIntentService sellerIntentService;
     private final OrderStatusService orderStatusService;
     private final SellerContext sellerContext;
+    private final ShipmentService shipmentService;
 
     public SellerIntentController(SellerIntentService sellerIntentService,
                                   OrderStatusService orderStatusService,
-                                  SellerContext sellerContext) {
+                                  SellerContext sellerContext, ShipmentService shipmentService) {
         this.sellerIntentService = sellerIntentService;
         this.orderStatusService = orderStatusService;
         this.sellerContext = sellerContext;
+        this.shipmentService = shipmentService;
     }
 
     // ==================================================================
@@ -95,6 +76,8 @@ public class SellerIntentController {
 
         model.addAttribute("product", product);
         model.addAttribute("orders", orders);
+        model.addAttribute("missingDispatch", shipmentService.missingDispatch(orders.stream()
+                .filter(order -> IntentStatus.SHIPPED.equals(order.getStatus())).map(Intent::getId).toList()));
         model.addAttribute("statusFilter", filter);
         model.addAttribute("statusCounts", sellerIntentService.statusCounts(productId));
         model.addAttribute("msg", msg);
@@ -107,22 +90,34 @@ public class SellerIntentController {
     // 两个动作
     // ==================================================================
 
-    /**
-     * 推进一步：created → confirmed → prepared → shipped → completed
-     *
-     * <p>{@code productId} 是卖家<b>当前所在的商品页</b>，用来「从哪来回哪去」：
-     * 多件订单在它涉及的每个商品页都能看到，在机械键盘页点确认后不该被甩到算法导论页。
-     * 缺省时回落到订单首件商品。</p>
-     */
+    /** 确认已支付的订单，回到发起确认的商品页。 */
     @PostMapping("/admin/intents/{intentId}/advance")
     public String advance(@PathVariable("intentId") Long intentId,
                           @RequestParam(value = "productId", required = false) Long productId,
                           @RequestParam(value = "status", required = false) String status) {
         Long sellerId = sellerContext.currentId();
         Long target = productId != null ? productId : sellerIntentService.productIdOf(intentId);
-        return act(target, normalizeStatus(status),
-                () -> orderStatusService.advance(intentId, sellerId),
-                "ok", "已推进到「%s」");
+        try {
+            orderStatusService.advance(intentId, sellerId);
+            return backTo(target, status == null || status.isBlank() ? null : IntentStatus.CONFIRMED,
+                    "msg", "订单已确认，请选择发货方式");
+        } catch (BusinessException e) {
+            return backTo(target, normalizeStatus(status), "error", e.getMessage());
+        }
+    }
+
+    @PostMapping("/admin/intents/{intentId}/without-shipping")
+    public String withoutShipping(@PathVariable("intentId") Long intentId,
+                                  @RequestParam(value = "productId", required = false) Long productId,
+                                  @RequestParam(value = "status", required = false) String status) {
+        Long target = productId != null ? productId : sellerIntentService.productIdOf(intentId);
+        try {
+            shipmentService.shipWithoutCarrier(intentId, sellerContext.currentId());
+            return backTo(target, status == null || status.isBlank() ? null : IntentStatus.SHIPPED,
+                    "msg", "已登记无需发货，等待收货");
+        } catch (BusinessException e) {
+            return backTo(target, normalizeStatus(status), "error", e.getMessage());
+        }
     }
 
     /**
@@ -137,36 +132,17 @@ public class SellerIntentController {
                          @RequestParam(value = "status", required = false) String status) {
         Long sellerId = sellerContext.currentId();
         Long target = productId != null ? productId : sellerIntentService.productIdOf(intentId);
-        return act(target, normalizeStatus(status),
-                () -> orderStatusService.cancelBySeller(intentId, sellerId, reason),
-                "已取消该订单，库存已回补", null);
+        try {
+            orderStatusService.cancelBySeller(intentId, sellerId, reason);
+            return backTo(target, normalizeStatus(status), "msg", "已取消该订单，库存已回补");
+        } catch (BusinessException e) {
+            return backTo(target, normalizeStatus(status), "error", e.getMessage());
+        }
     }
 
     // ==================================================================
     // 工具
     // ==================================================================
-
-    /**
-     * 统一处理「执行动作 → 303 回该商品的订单页」。
-     *
-     * <p>失败也回列表并在 {@code error} 里说明原因，不抛到错误页——
-     * 卖家最常见的失败是「状态已被改过」和「越权操作别人的单」，这两种都应就地提示。</p>
-     *
-     * <p>{@code messageTemplate} 含 {@code %s} 时用动作后的状态中文名填充。</p>
-     */
-    private String act(Long productId, String status, Supplier<Intent> action, String successMessage,
-                       String messageTemplate) {
-        Intent after;
-        try {
-            after = action.get();
-        } catch (BusinessException e) {
-            return backTo(productId, status, "error", e.getMessage());
-        }
-        String message = messageTemplate == null
-                ? successMessage
-                : String.format(messageTemplate, IntentStatus.labelOf(after.getStatus()));
-        return backTo(productId, status, "msg", message);
-    }
 
     private String backTo(Long productId, String status, String key, String text) {
         StringBuilder url = new StringBuilder("redirect:/admin/intents");

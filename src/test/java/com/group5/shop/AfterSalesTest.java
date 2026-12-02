@@ -156,7 +156,7 @@ class AfterSalesTest {
 
     @Test
     void otherBuyerAndSellerCannotViewOrChangeTheApplicationOrImages() throws Exception {
-        long order = order("shipped", true);
+        long order = order("completed", true);
         String ownerLink = mvc.perform(request(order, 2, "私有问题", "私有描述", png()).cookie(buyer(1)))
                 .andExpect(status().isFound()).andReturn().getResponse().getRedirectedUrl();
         long id = Long.parseLong(ownerLink.substring(BUYER_PATH.length() + 1));
@@ -182,26 +182,27 @@ class AfterSalesTest {
     }
 
     @Test
-    void shippedAndLegacyOrdersHaveAnEntryButCancelledAndUnrelatedProductsAreRejected() throws Exception {
+    void legacyCompletedOrdersHaveAnEntryButShippedAndCancelledCannotApply() throws Exception {
         long legacy = order("completed", false);
         long cancelled = order("cancelled", true);
         long shipped = order("shipped", true);
         mvc.perform(get("/my/orders").cookie(buyer(1)))
                 .andExpect(content().string(containsString(form(legacy, 1))))
-                .andExpect(content().string(containsString(form(shipped, 2))))
+                .andExpect(content().string(not(containsString(form(shipped, 2)))))
                 .andExpect(content().string(not(containsString(form(cancelled, 1)))));
         mvc.perform(request(legacy, 1, "旧单申请", "没有订单明细也能填写").cookie(buyer(1)))
                 .andExpect(status().isFound());
         mvc.perform(get(form(legacy, 2)).cookie(buyer(1))).andExpect(status().isNotFound());
         mvc.perform(request(cancelled, 1, "取消订单", "不可售后").cookie(buyer(1)))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().string(containsString("已发货或交易完成的订单可以申请售后")));
-        mvc.perform(get(form(shipped, 2)).cookie(buyer(1))).andExpect(status().isOk());
+                .andExpect(content().string(containsString("交易完成后可以申请售后")));
+        mvc.perform(get(form(shipped, 2)).cookie(buyer(1))).andExpect(status().isBadRequest());
+        mvc.perform(request(shipped, 2, "提前申请", "尚未签收").cookie(buyer(1))).andExpect(status().isBadRequest());
     }
 
     @Test
     void invalidInputKeepsTheDraftAndDoesNotWriteAnyPartialApplication() throws Exception {
-        long order = order("shipped", true);
+        long order = order("completed", true);
         MockMultipartFile invalid = new MockMultipartFile("images", "invalid.png", "image/png", new byte[]{1, 2});
         MockMultipartFile oversized = new MockMultipartFile("images", "large.png", "image/png",
                 new byte[5 * 1024 * 1024 + 1]);

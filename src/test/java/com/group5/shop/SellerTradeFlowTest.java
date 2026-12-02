@@ -72,6 +72,9 @@ class SellerTradeFlowTest {
     private IntentMapper intentMapper;
 
     @Autowired
+    private com.group5.shop.shipping.service.ShipmentService shipments;
+
+    @Autowired
     private CategoryMapper categoryMapper;
 
     private static Long productId;
@@ -158,12 +161,12 @@ class SellerTradeFlowTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
 
         // C.1：原五态之外再加「待支付」「已支付」，筛选条上都要有
-        assertThat(html).contains("待支付");
+        assertThat(html).contains("买家未支付");
         assertThat(html).contains("已支付");
         assertThat(html).contains("客户下单");
         assertThat(html).contains("商家确认");
         assertThat(html).contains("备货完成");
-        assertThat(html).contains("开始发货");
+        assertThat(html).contains("等待收货");
         assertThat(html).contains("交易完成");
         // 队列位次随 B 退出，页面上不该再有这一列
         assertThat(html).doesNotContain("位次");
@@ -185,17 +188,19 @@ class SellerTradeFlowTest {
 
     @Test
     @Order(5)
-    void 依次推进直到交易完成() throws Exception {
+    void 卖家登记无需发货后由买家完成交易() throws Exception {
+        String page = mockMvc.perform(asSeller(get("/admin/intents/" + productId)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(page).contains("无需发货", "线下发货");
         mockMvc.perform(asSeller(post("/admin/intents/" + intentA + "/advance")))
-                .andExpect(redirectedUrlPattern("/admin/intents/" + productId + "?msg=*"));
-        assertThat(intentMapper.selectById(intentA).getStatus()).isEqualTo(IntentStatus.PREPARED);
-
-        mockMvc.perform(asSeller(post("/admin/intents/" + intentA + "/advance")))
+                .andExpect(redirectedUrlPattern("/admin/intents/" + productId + "?error=*"));
+        mockMvc.perform(asSeller(post("/admin/intents/" + intentA + "/without-shipping")))
                 .andExpect(redirectedUrlPattern("/admin/intents/" + productId + "?msg=*"));
         assertThat(intentMapper.selectById(intentA).getStatus()).isEqualTo(IntentStatus.SHIPPED);
 
         mockMvc.perform(asSeller(post("/admin/intents/" + intentA + "/advance")))
-                .andExpect(redirectedUrlPattern("/admin/intents/" + productId + "?msg=*"));
+                .andExpect(redirectedUrlPattern("/admin/intents/" + productId + "?error=*"));
+        shipments.receive(intentA, 9001L);
 
         Intent done = intentMapper.selectById(intentA);
         assertThat(done.getStatus()).isEqualTo(IntentStatus.COMPLETED);
@@ -221,11 +226,10 @@ class SellerTradeFlowTest {
     @Test
     @Order(7)
     void 已发货的订单商家仍可取消() throws Exception {
-        // 乙这单推到 shipped（created → confirmed → prepared → shipped）
-        for (int i = 0; i < 3; i++) {
-            mockMvc.perform(asSeller(post("/admin/intents/" + intentB + "/advance")))
-                    .andExpect(redirectedUrlPattern("/admin/intents/" + productId + "?msg=*"));
-        }
+        mockMvc.perform(asSeller(post("/admin/intents/" + intentB + "/advance")))
+                .andExpect(redirectedUrlPattern("/admin/intents/" + productId + "?msg=*"));
+        mockMvc.perform(asSeller(post("/admin/intents/" + intentB + "/without-shipping")))
+                .andExpect(redirectedUrlPattern("/admin/intents/" + productId + "?msg=*"));
         assertThat(intentMapper.selectById(intentB).getStatus()).isEqualTo(IntentStatus.SHIPPED);
 
         mockMvc.perform(asSeller(post("/admin/intents/" + intentB + "/cancel"))

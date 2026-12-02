@@ -120,8 +120,7 @@ public class CartController {
     /**
      * 结算：选中条目 → 订单。
      *
-     * <p>部分缺货时<b>回到购物车</b>而不是跳「我的订单」：买家需要看到哪几件没下成、
-     * 车里的那一行还在，才能改数量重试。全部成功才跳订单页。</p>
+     * <p>生成订单后打开支付页，缺货条目留在购物车。</p>
      *
      * @param cartIds 勾选的购物车条目 id；不传表示整车结算
      */
@@ -135,10 +134,9 @@ public class CartController {
             OrderCreatePort.Result result = cartService.checkout(buyer.getId(), cartIds);
             String success = "下单成功，订单号 " + result.orderNo();
             if (result.partial()) {
-                return "redirect:/cart?msg=" + encode(
-                        success + "；以下商品没下成，已留在购物车：" + result.shortageText());
+                success += "；以下商品没下成，已留在购物车：" + result.shortageText();
             }
-            return "redirect:/my/orders?msg=" + encode(success);
+            return "redirect:/pay/" + result.orderId() + "?msg=" + encode(success);
         } catch (BusinessException e) {
             return "redirect:/cart?error=" + encode(e.getMessage());
         }

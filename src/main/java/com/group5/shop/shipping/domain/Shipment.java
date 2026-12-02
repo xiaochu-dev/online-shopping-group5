@@ -5,6 +5,8 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.group5.shop.common.util.TimeUtils;
 
+import java.util.Locale;
+
 /**
  * 发货记录（挑战需求 C.2.1 / C.2.2，owner：胡成溯）。
  *
@@ -36,6 +38,10 @@ public class Shipment {
     private Long shippedAt;
 
     private Long createdAt;
+
+    public static String trackingNoFor(Long intentId) {
+        return String.format(Locale.ROOT, "YD%012d", intentId);
+    }
 
     /**
      * 承运商中文名。

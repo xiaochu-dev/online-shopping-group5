@@ -1,34 +1,8 @@
 package com.group5.shop.common.constant;
 
 /**
- * 订单状态（挑战需求 B.1.1 起 {@code intent} 即「订单头」；挑战需求 C.1 起增加支付两态）。
- *
- * <h2>七个流转态 + 一个终局结果</h2>
- * <pre>
- *   created ──系统──→ pending_payment ──客户付款──→ paid ──商家确认──→ confirmed
- *                        │                          │                      │
- *                        └── 客户/商家/超时取消 ─────┴──────────────────────┤
- *                                                                           ↓
- *              prepared ──开始发货──→ shipped ──交易完成──→ completed
- * </pre>
- *
- * <p><b>{@code created} 只作落库初始值</b>：下单事务内立即推进到
- * {@link #PENDING_PAYMENT}，页面上基本看不到这个状态。保留它是为了让「订单已生成」
- * 与「已生成支付单」这两件事在数据上分得开，也兼容迭代 1~3 的存量行。</p>
- *
- * <p><b>商家只能从 {@link #PAID} 开始推进</b>：{@code created} / {@code pending_payment}
- * 的 {@link #next(String)} 返回 {@code null}，商家点「确认」会被拒。C.1 明确
- * 「付款成功才轮到商家确认」，这一条如果漏了，未付款的订单也能一路走到发货。</p>
- *
- * <p><b>取消不是流转态</b>（11-15 助教答复 Q1）：{@link #CANCELLED} 与
- * {@link #COMPLETED} 平级，都是<b>终局结果</b>。谁取消的记在 {@code intent.cancelled_by}
- * （buyer / seller / system），不靠状态值区分。</p>
- *
- * <h2>LEGACY_* 常量为什么还在</h2>
- * <p>迭代 3 的存量值只可能来自迁移前的行，新代码不写。留着是为了
- * {@link #fromLegacy(String)} 与页面展示不出现「未知状态」。</p>
- *
- * @author 周到（迭代 4 · T4-01；迭代 5 · C.1 增加 pending_payment / paid）
+ * 订单状态。支付后由商家确认和安排发货，买家收货后订单完成。
+ * 保留 prepared 和早期常量，以读取历史订单。
  */
 public final class IntentStatus {
 
@@ -48,7 +22,7 @@ public final class IntentStatus {
     /** 商家确认：商家已受理，开始备货 */
     public static final String CONFIRMED = "confirmed";
 
-    /** 备货完成：货已备好，等待发货 */
+    /** 历史订单的备货完成状态，可继续安排发货 */
     public static final String PREPARED = "prepared";
 
     /** 开始发货：货已出库，<b>客户从此刻起不可取消</b> */
@@ -92,6 +66,10 @@ public final class IntentStatus {
 
     /** 取消方：系统取消（待支付超时） */
     public static final String CANCELLED_BY_SYSTEM = "system";
+
+    public static boolean canChooseDelivery(String status) {
+        return CONFIRMED.equals(status) || PREPARED.equals(status);
+    }
 
     private IntentStatus() {
         throw new UnsupportedOperationException("常量类不允许实例化");
@@ -152,23 +130,14 @@ public final class IntentStatus {
     // 状态机
     // ==================================================================
 
-    /**
-     * <b>商家</b>推进一步后的状态（C.1：只能从 {@link #PAID} 开始）。
-     *
-     * <p>{@code created} / {@code pending_payment} 返回 {@code null}，商家推不动——
-     * 这两态由系统与客户付款驱动，不归商家。</p>
-     *
-     * @param status 当前状态
-     * @return 下一状态；终局或非法入参返回 {@code null}
-     */
+    /** 履约的下一状态，具体操作权限由订单和配送服务校验。 */
     public static String next(String status) {
         if (status == null) {
             return null;
         }
         return switch (status) {
             case PAID -> CONFIRMED;
-            case CONFIRMED -> PREPARED;
-            case PREPARED -> SHIPPED;
+            case CONFIRMED, PREPARED -> SHIPPED;
             case SHIPPED -> COMPLETED;
             default -> null;
         };
@@ -177,7 +146,7 @@ public final class IntentStatus {
     /**
      * 是否允许从 {@code from} 流转到 {@code to}。
      *
-     * <p>除商家推进链之外，另有两段由系统/客户驱动、{@link #next(String)} 不覆盖的合法流转：
+     * <p>除履约链之外，另有两段由系统/客户驱动、{@link #next(String)} 不覆盖的合法流转：
      * {@code created → pending_payment}（下单事务内落支付单）、
      * {@code pending_payment → paid}（付款成功回调）。</p>
      *

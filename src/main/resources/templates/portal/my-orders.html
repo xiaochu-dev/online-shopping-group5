@@ -17,7 +17,7 @@
     <div class="card">
         <h3 style="margin-top:0;">进行中的订单</h3>
         <p class="muted">
-            订单会按「客户下单 → 商家确认 → 备货完成 → 开始发货 → 交易完成」逐步推进。
+            支付后等待发货，签收或确认收货后交易完成。
             <strong>商家开始发货之前，你都可以取消订单</strong>；取消后订单占用的库存会回补。
         </p>
 
@@ -54,7 +54,7 @@
                 <td th:text="${row.intent().createdAtText}">2026-11-16 10:00</td>
                 <td>
                     <span class="tag" th:classappend="${row.intent().statusCss}"
-                          th:text="${row.intent().statusLabel}">商家确认</span>
+                          th:text="${row.intent().buyerStatusLabel}">商家确认</span>
                 </td>
                 <td>
                     <!-- C.1：待支付的单先去付款；付款后商家才能确认 -->
@@ -67,11 +67,15 @@
                           onsubmit="return confirm('确定取消这张订单吗？取消后库存会回补，且不可恢复。');">
                         <button class="btn btn-sm" type="submit">取消订单</button>
                     </form>
-                    <span class="muted" th:unless="${row.intent().isBuyerCancellable()}">
-                        商家已开始发货，不能取消
-                    </span>
-                    <th:block th:if="${row.intent().status == 'shipped'}"
-                              th:insert="~{after-sales/order-actions :: links(${row})}"></th:block>
+                    <th:block th:with="delivery=${deliveries.get(row.intent().id)}" th:if="${deliveries.containsKey(row.intent().id)}">
+                        <a class="btn btn-sm" th:if="${delivery.hasTracking()}"
+                           th:href="@{/my/logistics/{id}(id=${row.intent().id})}">查看物流</a>
+                        <form th:if="${delivery.receiptLabel() != null}" method="post" class="inline-form"
+                              th:action="@{/my/orders/{id}/receive(id=${row.intent().id})}">
+                            <button type="submit" class="btn btn-sm btn-primary"
+                                    th:text="${delivery.receiptLabel()}">确认收货</button>
+                        </form>
+                    </th:block>
                 </td>
             </tr>
             </tbody>
@@ -80,7 +84,7 @@
 
     <!-- ==================== 二、已结束的订单 ==================== -->
     <div class="card">
-        <h3 style="margin-top:0;">已结束的订单</h3>
+        <h3 style="margin-top:0;">已结束订单</h3>
         <p class="muted">交易完成 / 已取消的订单，按结束时间倒序。</p>
 
         <div class="empty-tip" th:if="${pageResult.total == 0}">
@@ -119,7 +123,7 @@
                     <td th:text="${row.intent().createdAtText}">2026-11-16 10:00</td>
                     <td>
                         <span class="tag" th:classappend="${row.intent().statusCss}"
-                              th:text="${row.intent().statusLabel}">交易完成</span>
+                              th:text="${row.intent().buyerStatusLabel}">交易完成</span>
                     </td>
                     <td th:text="${row.intent().finishedAtText}">2026-11-16 15:00</td>
                     <td class="muted">
@@ -129,6 +133,8 @@
                               th:text="${row.intent().failReason}">取消原因</span>
                         <span th:if="${row.intent().tradeAddress != null and !row.intent().tradeAddress.isEmpty()}"
                               th:text="'交易地点：' + ${row.intent().tradeAddress}">交易地点</span>
+                        <a class="btn btn-sm" th:if="${deliveries.containsKey(row.intent().id)}"
+                           th:href="@{/my/logistics/{id}(id=${row.intent().id})}">查看物流</a>
                         <th:block th:if="${row.intent().status == 'completed'}"
                                   th:insert="~{after-sales/order-actions :: links(${row})}"></th:block>
                     </td>
@@ -149,5 +155,7 @@
     </div>
 
 </div>
+<script th:if="${refreshMillis > 0}" th:attr="data-refresh-ms=${refreshMillis}"
+        th:src="@{/js/order-refresh.js}" defer></script>
 </body>
 </html>

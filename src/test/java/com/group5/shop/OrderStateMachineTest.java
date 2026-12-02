@@ -72,6 +72,9 @@ class OrderStateMachineTest {
     private OrderStatusService orderStatus;
 
     @Autowired
+    private com.group5.shop.shipping.service.ShipmentService shipments;
+
+    @Autowired
     private OrderCreateProvider orderCreate;
 
     @Autowired
@@ -106,7 +109,7 @@ class OrderStateMachineTest {
     // ==================================================================
 
     @Test
-    void 商家每推进一步只前进一格并在完成时落结束时间() {
+    void 商家确认并登记发货后只能由买家完成交易() {
         Long productId = newProduct(10, 1990L);
         Long orderId = placePaidOrder(buyerA, productId, 1);
 
@@ -116,15 +119,16 @@ class OrderStateMachineTest {
         orderStatus.advance(orderId, SELLER_ID);
         assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.CONFIRMED);
 
-        orderStatus.advance(orderId, SELLER_ID);
-        assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.PREPARED);
-
-        orderStatus.advance(orderId, SELLER_ID);
+        assertThatThrownBy(() -> orderStatus.advance(orderId, SELLER_ID))
+                .isInstanceOf(BusinessException.class);
+        shipments.shipWithoutCarrier(orderId, SELLER_ID);
         assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.SHIPPED);
         assertThat(intentMapper.selectById(orderId).getFinishedAt())
                 .as("还没完成，不该有结束时间").isNull();
 
-        orderStatus.advance(orderId, SELLER_ID);
+        assertThatThrownBy(() -> orderStatus.advance(orderId, SELLER_ID))
+                .isInstanceOf(BusinessException.class);
+        shipments.receive(orderId, buyerA);
         Intent done = intentMapper.selectById(orderId);
         assertThat(done.getStatus()).isEqualTo(IntentStatus.COMPLETED);
         assertThat(done.getFinishedAt()).as("交易完成要落结束时间（我的订单按它倒序）").isNotNull();
@@ -134,14 +138,14 @@ class OrderStateMachineTest {
     void 已完成的订单不能再推进() {
         Long productId = newProduct(10, 1990L);
         Long orderId = placePaidOrder(buyerA, productId, 1);
-        for (int i = 0; i < 4; i++) {
-            orderStatus.advance(orderId, SELLER_ID);
-        }
+        orderStatus.advance(orderId, SELLER_ID);
+        shipments.shipWithoutCarrier(orderId, SELLER_ID);
+        shipments.receive(orderId, buyerA);
         assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.COMPLETED);
 
         assertThatThrownBy(() -> orderStatus.advance(orderId, SELLER_ID))
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("不能再往后推进");
+                .hasMessageContaining("只有已支付的订单才能确认");
         assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.COMPLETED);
     }
 
@@ -175,11 +179,10 @@ class OrderStateMachineTest {
     }
 
     @Test
-    void 客户在备货完成之前仍可取消() {
+    void 商家确认后发货前客户仍可取消() {
         Long productId = newProduct(10, 1990L);
         Long orderId = placePaidOrder(buyerA, productId, 1);
-        orderStatus.advance(orderId, SELLER_ID);          // confirmed
-        orderStatus.advance(orderId, SELLER_ID);          // prepared
+        orderStatus.advance(orderId, SELLER_ID);
 
         Intent cancelled = orderStatus.cancelByBuyer(orderId, buyerA, null);
         assertThat(cancelled.getStatus()).isEqualTo(IntentStatus.CANCELLED);
@@ -191,9 +194,8 @@ class OrderStateMachineTest {
     void 商家发货后客户不能再取消() {
         Long productId = newProduct(10, 1990L);
         Long orderId = placePaidOrder(buyerA, productId, 1);
-        for (int i = 0; i < 3; i++) {
-            orderStatus.advance(orderId, SELLER_ID);      // shipped
-        }
+        orderStatus.advance(orderId, SELLER_ID);
+        shipments.shipWithoutCarrier(orderId, SELLER_ID);
 
         assertThatThrownBy(() -> orderStatus.cancelByBuyer(orderId, buyerA, null))
                 .isInstanceOf(BusinessException.class)
@@ -209,9 +211,8 @@ class OrderStateMachineTest {
     void 商家在已发货时仍可取消() {
         Long productId = newProduct(10, 1990L);
         Long orderId = placePaidOrder(buyerA, productId, 1);
-        for (int i = 0; i < 3; i++) {
-            orderStatus.advance(orderId, SELLER_ID);      // shipped
-        }
+        orderStatus.advance(orderId, SELLER_ID);
+        shipments.shipWithoutCarrier(orderId, SELLER_ID);
 
         Intent cancelled = orderStatus.cancelBySeller(orderId, SELLER_ID, "快递停发");
         assertThat(cancelled.getStatus()).isEqualTo(IntentStatus.CANCELLED);
@@ -222,9 +223,9 @@ class OrderStateMachineTest {
     void 商家在订单完成后不能取消() {
         Long productId = newProduct(10, 1990L);
         Long orderId = placePaidOrder(buyerA, productId, 1);
-        for (int i = 0; i < 4; i++) {
-            orderStatus.advance(orderId, SELLER_ID);      // completed
-        }
+        orderStatus.advance(orderId, SELLER_ID);
+        shipments.shipWithoutCarrier(orderId, SELLER_ID);
+        shipments.receive(orderId, buyerA);
 
         assertThatThrownBy(() -> orderStatus.cancelBySeller(orderId, SELLER_ID, null))
                 .isInstanceOf(BusinessException.class)
@@ -414,7 +415,7 @@ class OrderStateMachineTest {
         assertThatThrownBy(() -> orderStatus.advance(orderId, SELLER_ID))
                 .as("C.1 明确「付款成功才轮到商家确认」")
                 .isInstanceOf(BusinessException.class)
-                .hasMessageContaining("不能再往后推进");
+                .hasMessageContaining("只有已支付的订单才能确认");
         assertThat(intentMapper.selectById(orderId).getStatus()).isEqualTo(IntentStatus.PENDING_PAYMENT);
     }
 

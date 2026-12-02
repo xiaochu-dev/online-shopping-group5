@@ -263,13 +263,12 @@ class ShippingTest {
 
     @Test
     @Order(9)
-    @DisplayName("发货：填承运商与运单号后订单变「已发货」，并生成一条发货记录")
+    @DisplayName("发货：选择承运商，系统生成运单号并保存发货记录")
     void 发货推进订单状态并落库() throws Exception {
         assertThat(statusOf(preparedOrderId)).isEqualTo("prepared");
 
         mockMvc.perform(post("/admin/shipments/" + preparedOrderId + "/ship").session(sellerSession())
-                        .param("carrier", "SF")
-                        .param("trackingNo", "SF1234567890"))
+                        .param("carrier", "SF"))
                 .andExpect(status().isFound())
                 .andExpect(redirectedUrlPattern("/admin/shipments?msg=*"));
 
@@ -277,7 +276,7 @@ class ShippingTest {
         Shipment shipment = shipmentMapper.selectByIntent(preparedOrderId);
         assertThat(shipment).isNotNull();
         assertThat(shipment.getCarrier()).isEqualTo("SF");
-        assertThat(shipment.getTrackingNo()).isEqualTo("SF1234567890");
+        assertThat(shipment.getTrackingNo()).isEqualTo(Shipment.trackingNoFor(preparedOrderId));
     }
 
     @Test
@@ -285,10 +284,9 @@ class ShippingTest {
     @DisplayName("重复发货：第二次被拒，库里仍只有一条记录")
     void 重复发货被拒() throws Exception {
         mockMvc.perform(post("/admin/shipments/" + preparedOrderId + "/ship").session(sellerSession())
-                        .param("carrier", "JD")
-                        .param("trackingNo", "JD9999999999"))
+                        .param("carrier", "JD"))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrlPattern("/admin/shipments?error=*"));
+                .andExpect(redirectedUrlPattern("/admin/shipments/*?error=*"));
 
         assertThat(shipmentMapper.selectByIntent(preparedOrderId).getCarrier())
                 .as("第二次发货不能覆盖第一次的记录").isEqualTo("SF");
@@ -296,13 +294,12 @@ class ShippingTest {
 
     @Test
     @Order(11)
-    @DisplayName("未备货完成的订单不能发货：状态不变、不产生发货记录")
-    void 未备货完成不能发货() throws Exception {
+    @DisplayName("未确认的订单不能发货：状态不变、不产生发货记录")
+    void 未确认不能发货() throws Exception {
         mockMvc.perform(post("/admin/shipments/" + createdOrderId + "/ship").session(sellerSession())
-                        .param("carrier", "SF")
-                        .param("trackingNo", "SF0000000001"))
+                        .param("carrier", "SF"))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrlPattern("/admin/shipments?error=*"));
+                .andExpect(redirectedUrlPattern("/admin/shipments/*?error=*"));
 
         assertThat(statusOf(createdOrderId)).isEqualTo("created");
         assertThat(shipmentMapper.selectByIntent(createdOrderId)).isNull();
@@ -310,15 +307,14 @@ class ShippingTest {
 
     @Test
     @Order(12)
-    @DisplayName("运单号格式非法：被拒，不落库")
-    void 运单号格式校验() throws Exception {
+    @DisplayName("承运商非法时拒绝发货")
+    void 承运商校验() throws Exception {
         Long another = insertOrder(buyerAId, "prepared", "SO20261120000003");
 
         mockMvc.perform(post("/admin/shipments/" + another + "/ship").session(sellerSession())
-                        .param("carrier", "SF")
-                        .param("trackingNo", "中文单号"))
+                        .param("carrier", "unknown"))
                 .andExpect(status().isFound())
-                .andExpect(redirectedUrlPattern("/admin/shipments?error=*"));
+                .andExpect(redirectedUrlPattern("/admin/shipments/*?error=*"));
 
         assertThat(shipmentMapper.selectByIntent(another)).isNull();
         assertThat(statusOf(another)).isEqualTo("prepared");
@@ -335,7 +331,7 @@ class ShippingTest {
         mockMvc.perform(get("/my/logistics").cookie(loginCookie(BUYER_A)))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("顺丰速运")))
-                .andExpect(content().string(containsString("SF1234567890")));
+                .andExpect(content().string(containsString(Shipment.trackingNoFor(preparedOrderId))));
 
         mockMvc.perform(get("/my/logistics").cookie(loginCookie(BUYER_B)))
                 .andExpect(status().isOk())
@@ -353,20 +349,75 @@ class ShippingTest {
 
     @Test
     @Order(15)
-    @DisplayName("轨迹按发货时间推算：刚发货只有揽收，24 小时后四个节点全部完成")
+    @DisplayName("物流每分钟切换，三分钟后开放签收")
     void 轨迹随时间推进() {
         Shipment shipment = shipmentMapper.selectByIntent(preparedOrderId);
         long shippedAt = shipment.getShippedAt();
 
-        var justNow = trackingService.timeline(shipment, shippedAt + 60_000L);
-        assertThat(justNow).hasSize(4);
-        assertThat(justNow.stream().filter(TrackingService.TrackingEvent::done).count())
-                .as("刚发货只应完成「已揽收」").isEqualTo(1);
+        assertThat(doneTitles(shipment, shippedAt + 59_999L)).containsExactly("已揽收");
+        assertThat(doneTitles(shipment, shippedAt + 60_000L)).containsExactly("已揽收", "运输中");
+        assertThat(doneTitles(shipment, shippedAt + 120_000L)).containsExactly("已揽收", "运输中", "派送中");
+        assertThat(trackingService.canReceive(shipment, shippedAt + 179_999L)).isFalse();
+        assertThat(trackingService.canReceive(shipment, shippedAt + 180_000L)).isTrue();
+        assertThat(doneTitles(shipment, shippedAt + 900_000L))
+                .containsExactly("已揽收", "运输中", "派送中", "待签收");
+    }
 
-        var nextDay = trackingService.timeline(shipment, shippedAt + 25 * 3_600_000L);
-        assertThat(nextDay.stream().filter(TrackingService.TrackingEvent::done).count())
-                .as("24 小时后应全部完成").isEqualTo(4);
-        assertThat(trackingService.statusText(shipment, shippedAt + 19 * 3_600_000L)).isEqualTo("派送中");
+    @Test
+    @Order(16)
+    void 确认后的订单可直接线下发货且仅买家能在待签收时签收() throws Exception {
+        Long order = insertOrder(buyerAId, "confirmed", "SO20261120000004");
+        String sellerUrl = "/admin/intents/" + productId;
+        String logistics = "/my/logistics/" + order;
+        String receipt = "/my/orders/" + order + "/receive";
+        Cookie buyer = loginCookie(BUYER_A);
+        MockHttpSession seller = sellerSession();
+
+        mockMvc.perform(get("/admin/shipments/" + order).session(seller))
+                .andExpect(status().isOk()).andExpect(content().string(containsString(Shipment.trackingNoFor(order))));
+        mockMvc.perform(post("/admin/shipments/" + order + "/ship").session(seller).param("carrier", "SF")
+                        .param("productId", productId.toString()))
+                .andExpect(redirectedUrlPattern(sellerUrl + "?msg=*"));
+        mockMvc.perform(get(sellerUrl).session(seller))
+                .andExpect(content().string(containsString("等待收货")));
+        mockMvc.perform(get("/my/orders").cookie(buyer))
+                .andExpect(content().string(containsString(logistics)));
+        mockMvc.perform(get(logistics).cookie(buyer))
+                .andExpect(content().string(containsString("已揽收")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString(receipt))));
+        mockMvc.perform(post(receipt).cookie(buyer)).andExpect(redirectedUrlPattern("/my/orders?error=*"));
+        assertThat(statusOf(order)).isEqualTo("shipped");
+
+        jdbc.update("UPDATE shipment SET shipped_at = ? WHERE intent_id = ?",
+                System.currentTimeMillis() - 185_000L, order);
+        mockMvc.perform(get(logistics).cookie(buyer))
+                .andExpect(content().string(containsString("待签收")))
+                .andExpect(content().string(containsString(receipt)));
+        mockMvc.perform(post(receipt).cookie(loginCookie(BUYER_B)))
+                .andExpect(redirectedUrlPattern("/my/orders?error=*"));
+        mockMvc.perform(post(receipt).cookie(buyer)).andExpect(redirectedUrlPattern("/my/orders?msg=*"));
+        assertThat(statusOf(order)).isEqualTo("completed");
+        mockMvc.perform(get(logistics).cookie(buyer))
+                .andExpect(content().string(containsString("已签收")));
+        mockMvc.perform(get(sellerUrl).session(seller))
+                .andExpect(content().string(containsString("交易完成")));
+    }
+
+    @Test
+    @Order(17)
+    void 旧流程遗留的无运单已发货订单可补登() throws Exception {
+        Long order = insertOrder(buyerAId, "shipped", "SO20261120000005");
+        Cookie buyer = loginCookie(BUYER_A);
+        String receipt = "/my/orders/" + order + "/receive";
+        mockMvc.perform(post(receipt).cookie(buyer)).andExpect(redirectedUrlPattern("/my/orders?error=*"));
+        mockMvc.perform(post("/admin/shipments/" + order + "/ship").session(sellerSession()).param("carrier", "SF"))
+                .andExpect(redirectedUrlPattern("/admin/shipments?msg=*"));
+        assertThat(shipmentMapper.selectByIntent(order).getTrackingNo()).isEqualTo(Shipment.trackingNoFor(order));
+    }
+
+    private List<String> doneTitles(Shipment shipment, long now) {
+        return trackingService.timeline(shipment, now, null).stream()
+                .filter(TrackingService.TrackingEvent::done).map(TrackingService.TrackingEvent::title).toList();
     }
 
     // ==================================================================

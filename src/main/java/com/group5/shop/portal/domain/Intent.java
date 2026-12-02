@@ -225,6 +225,26 @@ public class Intent {
         return IntentStatus.labelOf(status);
     }
 
+    public String getBuyerStatusLabel() {
+        if (IntentStatus.PENDING_PAYMENT.equals(status)) {
+            return "未支付";
+        }
+        if (IntentStatus.PAID.equals(status) || IntentStatus.canChooseDelivery(status)) {
+            return "等待发货";
+        }
+        return IntentStatus.SHIPPED.equals(status) ? "已发货" : getStatusLabel();
+    }
+
+    public String getSellerStatusLabel() {
+        if (IntentStatus.PENDING_PAYMENT.equals(status)) {
+            return "买家未支付";
+        }
+        if (IntentStatus.CANCELLED.equals(status) && IntentStatus.CANCELLED_BY_BUYER.equals(cancelledBy)) {
+            return "买家已取消订单";
+        }
+        return IntentStatus.SHIPPED.equals(status) ? "等待收货" : getStatusLabel();
+    }
+
     /**
      * 状态对应的标签样式类（五态各一色，已取消为灰）。
      *

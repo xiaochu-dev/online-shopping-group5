@@ -118,9 +118,7 @@ public class PortalController {
         }
 
         try {
-            portalService.submitOrder(buyer, id, tradeAddress);
-            return "redirect:/products/" + id + "?msg="
-                    + encode("购买意向已提交，等待卖家确认。可在「我的订单」查看已有结果的订单。");
+            return "redirect:/pay/" + portalService.submitOrder(buyer, id, tradeAddress).getId();
         } catch (BusinessException e) {
             return "redirect:/products/" + id + "?error=" + encode(e.getMessage());
         }

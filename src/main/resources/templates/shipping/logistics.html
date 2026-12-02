@@ -13,7 +13,7 @@
 
     <div class="card">
         <p class="muted">
-            这里显示已发货的订单。承运商与运单号由卖家在发货时填写，轨迹按发货时间推算。
+            这里显示有运单的订单。模拟物流进度按发货时间更新，待签收后可由买家签收。
         </p>
     </div>
 
@@ -55,5 +55,7 @@
         <a class="btn btn-sm" th:href="@{/my/addresses}">管理收货地址</a>
     </div>
 </div>
+<script th:if="${refreshMillis > 0}" th:attr="data-refresh-ms=${refreshMillis}"
+        th:src="@{/js/order-refresh.js}" defer></script>
 </body>
 </html>

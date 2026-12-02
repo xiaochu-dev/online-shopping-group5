@@ -28,7 +28,7 @@ public interface OrderShipPort {
      * @param status    订单状态
      * @param createdAt 下单时间（毫秒）
      * @param itemsText 商品明细摘要，形如「机械键盘 ×1、台灯 ×2」
-     * @param shippable 是否处于「备货完成、可发货」状态
+     * @param shippable 是否处于「商家确认、可发货」状态（含历史备货订单）
      */
     record OrderBrief(Long intentId,
                       String orderNo,
@@ -70,13 +70,11 @@ public interface OrderShipPort {
      */
     OrderBrief findOwned(Long intentId, Long sellerId);
 
-    /**
-     * 把订单推进到「已发货」。
-     *
-     * <p>实现方必须校验：订单属于该卖家、当前状态为「备货完成」。</p>
-     *
-     * @param intentId 订单主键
-     * @param sellerId 卖家主键
-     */
-    void markShipped(Long intentId, Long sellerId);
+    OrderBrief findOwnedByBuyer(Long intentId, Long buyerId);
+
+    /** 配送事务内使用，订单仍处于调用方已校验的状态才允许更新。 */
+    void markShipped(Long intentId, Long sellerId, String expectedStatus);
+
+    /** 配送事务内使用，配送方式和签收时间已校验，订单须归当前买家。 */
+    void markReceived(Long intentId, Long buyerId, long receivedAt);
 }

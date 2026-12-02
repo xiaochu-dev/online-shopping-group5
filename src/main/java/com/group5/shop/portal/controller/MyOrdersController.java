@@ -3,8 +3,12 @@ package com.group5.shop.portal.controller;
 import com.group5.shop.buyer.context.BuyerContext;
 import com.group5.shop.buyer.domain.Buyer;
 import com.group5.shop.common.api.PageResult;
+import com.group5.shop.common.constant.IntentStatus;
+import com.group5.shop.common.exception.BusinessException;
 import com.group5.shop.portal.domain.OrderItem;
 import com.group5.shop.portal.service.OrderHistoryService;
+import com.group5.shop.shipping.service.ShipmentService;
+import com.group5.shop.shipping.service.ShipmentService.BuyerDelivery;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,21 +19,9 @@ import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
-/**
- * 「我的订单」控制器（T2-17；迭代 3 增补「进行中」区块与自助撤销）。
- *
- * <p>必须登录：未登录直接跳买家登录页并带回跳地址，登录后原样回到这一页。</p>
- *
- * <p><b>迭代 3 的口径变更</b>：原设计只展示已有结果的单（成功 / 失败），客户提交后
- * 进入黑箱——查不到自己提交的意向，也无法反悔。迭代 3 补上两块：</p>
- * <ul>
- *   <li><b>进行中</b>：排队中 + 交易中，单独成块、不分页，按提交时间正序；</li>
- *   <li><b>自助撤销</b>：仅「排队中」可撤销，撤销后自动退出队列，后面的人前移。</li>
- * </ul>
- *
- * @author 周到
- */
+/** 买家订单列表、取消与收货。 */
 @Controller
 public class MyOrdersController {
 
@@ -39,9 +31,13 @@ public class MyOrdersController {
     private final OrderHistoryService orderHistoryService;
     private final BuyerContext buyerContext;
 
-    public MyOrdersController(OrderHistoryService orderHistoryService, BuyerContext buyerContext) {
+    private final ShipmentService shipmentService;
+
+    public MyOrdersController(OrderHistoryService orderHistoryService, BuyerContext buyerContext,
+                              ShipmentService shipmentService) {
         this.orderHistoryService = orderHistoryService;
         this.buyerContext = buyerContext;
+        this.shipmentService = shipmentService;
     }
 
     /**
@@ -61,6 +57,15 @@ public class MyOrdersController {
 
         PageResult<OrderItem> result = orderHistoryService.list(buyer.getId(), page, size);
         List<OrderItem> active = orderHistoryService.activeList(buyer.getId());
+        List<Long> shipped = active.stream()
+                .filter(row -> IntentStatus.SHIPPED.equals(row.intent().getStatus()))
+                .map(row -> row.intent().getId()).toList();
+        List<Long> finished = result.getRecords().stream().map(row -> row.intent().getId()).toList();
+        Map<Long, BuyerDelivery> deliveries = shipmentService.buyerDeliveries(shipped, finished);
+        long refreshMillis = deliveries.values().stream().mapToLong(BuyerDelivery::refreshMillis)
+                .filter(delay -> delay > 0).min().orElse(0);
+        model.addAttribute("deliveries", deliveries);
+        model.addAttribute("refreshMillis", refreshMillis);
         model.addAttribute("pageResult", result);
         model.addAttribute("activeIntents", active);
         model.addAttribute("buyerName", buyer.getUsername());
@@ -87,6 +92,20 @@ public class MyOrdersController {
             return "redirect:/my/orders?msg=" + encode("订单已取消，库存已回补");
         }
         return "redirect:/my/orders?error=" + encode("取消失败：订单不存在，或已开始发货/已结束，不能取消");
+    }
+
+    @PostMapping("/my/orders/{id}/receive")
+    public String receive(@PathVariable("id") Long id) {
+        Buyer buyer = buyerContext.current();
+        if (buyer == null) {
+            return "redirect:" + BUYER_LOGIN_PATH + "?redirect=" + encode("/my/orders");
+        }
+        try {
+            shipmentService.receive(id, buyer.getId());
+            return "redirect:/my/orders?msg=" + encode("已确认收货，交易完成");
+        } catch (BusinessException e) {
+            return "redirect:/my/orders?error=" + encode(e.getMessage());
+        }
     }
 
     private String encode(String text) {
