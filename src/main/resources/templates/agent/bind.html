@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!-- 平台账号绑定页 —— 智能体结算模块（第 6 次迭代 6-03 · 周到） -->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('绑定智能体账号')}"></head>
+<body>
+
+<div class="topbar">
+    <span class="brand">在线购物系统 · 第 5 组</span>
+    <nav class="topnav">
+        <a th:href="@{/}">买家门户</a>
+        <a th:href="@{/my/orders}">我的订单</a>
+        <a th:href="@{/buyer/me}">我的账号</a>
+        <a th:href="@{/buyer/logout}" class="nav-logout">退出登录</a>
+    </nav>
+</div>
+
+<div class="container">
+
+    <div class="card">
+        <h2>绑定智能体购物账号</h2>
+
+        <div class="banner banner-ok" th:if="${msg}" th:text="${msg}">绑定成功</div>
+        <div class="banner banner-error" th:if="${error}" th:text="${error}">绑定失败</div>
+
+        <p class="muted">
+            智能体替我下单时，只会告诉商城一个平台账号编号（buyer.id），不会带我的商城登录状态。
+            在这里把这个编号认领到我自己的账号下，智能体下的订单才会落到我名下，我才能付款、查物流。
+        </p>
+
+        <!-- 没有带编号进来：让用户自己填 -->
+        <form th:if="${platformBuyerId == ''}" method="get" th:action="@{/agent/bind}" style="margin-top: 16px;">
+            <label for="platformBuyerId">平台账号编号（智能体对话里会显示，形如 buyer-01）</label>
+            <input type="text" id="platformBuyerId" name="platform_buyer_id" required
+                   style="width: 100%; max-width: 420px; padding: 8px; margin: 8px 0 16px;"
+                   placeholder="buyer-01"/>
+            <button type="submit" class="btn btn-primary">下一步</button>
+        </form>
+
+        <!-- 带了编号：展示归属并确认 -->
+        <div th:if="${platformBuyerId != ''}">
+            <table class="table" style="margin-top: 12px;">
+                <tbody>
+                <tr>
+                    <th style="width: 180px;">平台账号编号</th>
+                    <td th:text="${platformBuyerId}">buyer-01</td>
+                </tr>
+                <tr>
+                    <th>当前商城账号</th>
+                    <td th:text="${buyerName}">buyer01</td>
+                </tr>
+                <tr>
+                    <th>绑定状态</th>
+                    <td>
+                        <span th:if="${boundBuyerId == null}" class="tag tag-gray">尚未绑定</span>
+                        <span th:if="${boundToMe}" class="tag tag-green">已绑定到当前账号</span>
+                        <span th:if="${boundBuyerId != null and !boundToMe}" class="tag tag-orange">
+                            已绑定到其他账号（id=<span th:text="${boundBuyerId}">2</span>）
+                        </span>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+
+            <p class="muted" th:if="${defaultPlace == null or defaultPlace == ''}" style="color:#c0392b;">
+                你的账号还没有默认交易地点，智能体结算会因此被拒绝，请先到
+                <a th:href="@{/buyer/me}">我的账号</a> 补填。
+            </p>
+
+            <form method="post" th:action="@{/agent/bind}" style="margin-top: 16px;"
+                  th:if="${!boundToMe}">
+                <input type="hidden" name="platform_buyer_id" th:value="${platformBuyerId}"/>
+                <button type="submit" class="btn btn-primary">确认绑定到当前账号</button>
+            </form>
+
+            <p style="margin-top: 16px;">
+                <a class="btn" th:href="@{/agent/bind}">换一个编号</a>
+            </p>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>绑定之后会发生什么</h2>
+        <ul class="muted">
+            <li>智能体结算生成的订单会记在你的账号下，状态是「待支付」；</li>
+            <li>订单里的交付地点取你账号里的默认交易地点，所以要先填好；</li>
+            <li>你从智能体拿到的订单链接会跳到本商城的支付页，付款、查物流都在商城完成。</li>
+        </ul>
+    </div>
+
+</div>
+</body>
+</html>

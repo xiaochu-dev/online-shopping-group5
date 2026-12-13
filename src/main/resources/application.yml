@@ -50,6 +50,7 @@ spring:
   #   06-favorite 收藏（黄程宇，挑战需求 B.2.1 / B.2.4）
   #   07-shipping 配送（胡成溯，挑战需求 C.2：地址簿 + 发货记录）
   #   08-after-sales 售后（黄程宇，挑战需求 C.3）
+  #   09-agent-checkout 智能体结算（周到，第 6 次迭代 6-03 / 6-04）
   # ------------------------------------------------------------------
   sql:
     init:
@@ -64,6 +65,7 @@ spring:
         - classpath:schema/06-favorite.sql
         - classpath:schema/07-shipping.sql
         - classpath:schema/08-after-sales.sql
+        - classpath:schema/09-agent-checkout.sql
       encoding: UTF-8
       continue-on-error: false
 
@@ -91,3 +93,16 @@ logging:
     com.group5.shop: DEBUG
     com.group5.shop.product.domain: DEBUG
     com.group5.shop.portal.domain: DEBUG
+
+# ------------------------------------------------------------------
+# 智能体接入（第 6 次迭代 · Agent+）
+# ------------------------------------------------------------------
+shop:
+  agent:
+    # 公网 HTTPS 根地址：feed 的图片、结算会话的 links、订单回跳链接都按它拼绝对路径。
+    # 协议第 2 节要求图片必须是顾客浏览器能直接打开的公网地址，localhost 会显示空白。
+    # 部署后由组长（胡成溯）改成隧道/域名地址，或设环境变量 SHOP_PUBLIC_BASE_URL。
+    public-base-url: ${SHOP_PUBLIC_BASE_URL:http://localhost:8080}
+    checkout:
+      # 结算会话有效期（分钟）：超时后按「会话不存在」处理，避免智能体拿着几天前的会话下单
+      expire-minutes: 1440

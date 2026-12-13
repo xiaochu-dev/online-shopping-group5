@@ -186,4 +186,17 @@ public interface IntentMapper extends BaseMapper<Intent> {
      */
     @Select("SELECT COUNT(*) FROM intent WHERE status = #{status}")
     long countByStatus(@Param("status") String status);
+
+    /**
+     * 按订单号查订单（第 6 次迭代：智能体结算的回跳链接 {@code /orders/{orderNo}}）。
+     *
+     * <p>{@code order_no} 没有唯一索引（存量单为 NULL，且历史上由 id 拼出），
+     * 所以取一条即可：同一订单号不可能属于两个买家，真要撞了也只会取到先建的那张。</p>
+     *
+     * @param orderNo 订单号，如 {@code SO20261213000007}
+     * @return 订单；不存在返回 null
+     */
+    @Select("SELECT " + COLUMNS + " FROM intent WHERE order_no = #{orderNo} "
+            + "ORDER BY id ASC LIMIT 1")
+    Intent selectByOrderNo(@Param("orderNo") String orderNo);
 }
