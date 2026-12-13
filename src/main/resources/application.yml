@@ -64,6 +64,7 @@ spring:
         - classpath:schema/06-favorite.sql
         - classpath:schema/07-shipping.sql
         - classpath:schema/08-after-sales.sql
+        - classpath:schema/agent-gateway.sql
       encoding: UTF-8
       continue-on-error: false
 
