@@ -64,7 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * @author 周到（第 6 次迭代）
  */
-@SpringBootTest
+@SpringBootTest(properties = "agent.api-key=test-only")
 @AutoConfigureMockMvc
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AgentCheckoutTest {
@@ -210,6 +210,8 @@ class AgentCheckoutTest {
 
         // 4) 已完成会话不能再改明细
         mockMvc.perform(post("/checkout_sessions/" + sessionId)
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"line_items\":[{\"id\":\"" + cup + "\",\"quantity\":1}]}"))
                 .andExpect(status().isConflict());
@@ -233,6 +235,7 @@ class AgentCheckoutTest {
 
         // 同键重试：200 + Idempotent-Replayed，订单号相同，库存不再扣
         MvcResult replay = mockMvc.perform(post("/checkout_sessions/" + sessionId + "/complete")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"buyer\":{\"id\":\"" + PLATFORM_BUYER + "\"}}"))
@@ -248,6 +251,7 @@ class AgentCheckoutTest {
 
         // 换键：409 ORDER_ALREADY_EXISTS，并带回原订单
         MvcResult conflict = mockMvc.perform(post("/checkout_sessions/" + sessionId + "/complete")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
@@ -269,6 +273,7 @@ class AgentCheckoutTest {
                 + "\"line_items\":[{\"id\":\"" + product + "\",\"quantity\":1}],\"currency\":\"CNY\"}";
 
         MvcResult first = mockMvc.perform(post("/checkout_sessions")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
@@ -277,6 +282,7 @@ class AgentCheckoutTest {
                 .getContentAsString(StandardCharsets.UTF_8)).get("id").asText();
 
         MvcResult second = mockMvc.perform(post("/checkout_sessions")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
@@ -288,6 +294,7 @@ class AgentCheckoutTest {
         // 同一个键、改了数量：不能悄悄返回旧会话
         String changed = body.replace("\"quantity\":1", "\"quantity\":3");
         MvcResult reused = mockMvc.perform(post("/checkout_sessions")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(changed))
                 .andExpect(status().isConflict())
@@ -297,6 +304,7 @@ class AgentCheckoutTest {
 
         // 缺 Idempotency-Key：直接 400，协议要求所有 POST 都带
         mockMvc.perform(post("/checkout_sessions")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest());
     }
@@ -317,6 +325,7 @@ class AgentCheckoutTest {
         assertThat(totalOf(created)).as("会话阶段按现价估价，不校验库存").isEqualTo(4000 + 12000);
 
         MvcResult result = mockMvc.perform(post("/checkout_sessions/" + sessionId + "/complete")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isConflict())
@@ -330,7 +339,8 @@ class AgentCheckoutTest {
         assertThat(productMapper.selectById(scarce).getStock()).isEqualTo(1);
         assertThat(intentMapper.selectCount(null)).as("整单回滚，不留半张订单").isZero();
 
-        JsonNode afterFail = objectMapper.readTree(mockMvc.perform(get("/checkout_sessions/" + sessionId))
+        JsonNode afterFail = objectMapper.readTree(mockMvc.perform(get("/checkout_sessions/" + sessionId)
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19"))
                 .andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString(StandardCharsets.UTF_8));
         assertThat(afterFail.get("status").asText()).as("失败后会话仍可重试").isEqualTo("in_progress");
@@ -351,12 +361,14 @@ class AgentCheckoutTest {
         assertThat(canceled.get("status").asText()).isEqualTo("canceled");
 
         mockMvc.perform(post("/checkout_sessions/" + sessionId + "/complete")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isConflict())
                 .andReturn();
 
         mockMvc.perform(post("/checkout_sessions/" + sessionId + "/cancel")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", UUID.randomUUID().toString()))
                 .andExpect(status().isMethodNotAllowed());
 
@@ -366,6 +378,7 @@ class AgentCheckoutTest {
                 .get("id").asText();
         complete(doneId, UUID.randomUUID().toString());
         mockMvc.perform(post("/checkout_sessions/" + doneId + "/cancel")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", UUID.randomUUID().toString()))
                 .andExpect(status().isMethodNotAllowed());
 
@@ -383,6 +396,7 @@ class AgentCheckoutTest {
         Long product = insertProduct("智能体测试·买家校验", 1000L, 5);
 
         MvcResult unbound = mockMvc.perform(post("/checkout_sessions")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"buyer\":{\"id\":\"buyer-unknown\",\"name\":\"陌生人\"},"
@@ -395,6 +409,7 @@ class AgentCheckoutTest {
         assertThat(error.get("message").asText()).contains("/agent/bind");
 
         MvcResult noPlace = mockMvc.perform(post("/checkout_sessions")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"buyer\":{\"id\":\"" + NO_PLACE_PLATFORM + "\"},"
@@ -405,11 +420,13 @@ class AgentCheckoutTest {
                 .getContentAsString(StandardCharsets.UTF_8)).get("message").asText())
                 .contains("默认交易地点");
 
-        mockMvc.perform(get("/checkout_sessions/cs_not_exists"))
+        mockMvc.perform(get("/checkout_sessions/cs_not_exists")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19"))
                 .andExpect(status().isNotFound());
 
         // 商品不存在
         MvcResult noProduct = mockMvc.perform(post("/checkout_sessions")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"buyer\":{\"id\":\"" + PLATFORM_BUYER + "\"},"
@@ -457,6 +474,7 @@ class AgentCheckoutTest {
 
         // 未绑定：下单被拒
         mockMvc.perform(post("/checkout_sessions")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"buyer\":{\"id\":\"" + platformId + "\"},"
@@ -511,6 +529,7 @@ class AgentCheckoutTest {
         String body = "{\"buyer\":{\"id\":\"" + platformBuyerId + "\",\"name\":\"顾客\"},"
                 + "\"line_items\":" + lineItemsJson + ",\"currency\":\"CNY\"}";
         MvcResult result = mockMvc.perform(post("/checkout_sessions")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
@@ -520,6 +539,8 @@ class AgentCheckoutTest {
 
     private JsonNode updateSession(String sessionId, String lineItemsJson) throws Exception {
         MvcResult result = mockMvc.perform(post("/checkout_sessions/" + sessionId)
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"line_items\":" + lineItemsJson + "}"))
                 .andExpect(status().isOk())
@@ -529,6 +550,7 @@ class AgentCheckoutTest {
 
     private JsonNode complete(String sessionId, String key) throws Exception {
         MvcResult result = mockMvc.perform(post("/checkout_sessions/" + sessionId + "/complete")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"buyer\":{\"id\":\"" + PLATFORM_BUYER + "\"}}"))
@@ -539,6 +561,7 @@ class AgentCheckoutTest {
 
     private JsonNode cancel(String sessionId, String key) throws Exception {
         MvcResult result = mockMvc.perform(post("/checkout_sessions/" + sessionId + "/cancel")
+                        .header("Authorization", "Bearer test-only").header("API-Version", "2026-11-19")
                         .header("Idempotency-Key", key))
                 .andExpect(status().isOk())
                 .andReturn();

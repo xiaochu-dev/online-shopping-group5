@@ -78,6 +78,7 @@ class SchemaIdempotencyTest {
                 "schema/06-favorite.sql",
                 "schema/07-shipping.sql",
                 "schema/08-after-sales.sql",
+                "schema/agent-gateway.sql",
                 "schema/09-agent-checkout.sql"
         };
         try (Connection connection = dataSource.getConnection()) {
@@ -88,12 +89,12 @@ class SchemaIdempotencyTest {
             }
         }
 
-        // 1. 业务表齐全，包含售后申请和图片。
+        // 1. 业务表齐全，包含售后申请、图片和 Agent 请求重放表。
         List<String> tables = jdbcTemplate.queryForList(
                 "SELECT name FROM sqlite_master WHERE type = 'table' "
                         + "AND name NOT LIKE 'sqlite_%' ORDER BY name", String.class);
         assertEquals(List.of("after_sales_image", "after_sales_request", "agent_buyer_binding",
-                "agent_checkout_line", "agent_checkout_session", "buyer", "buyer_address",
+                "agent_checkout_line", "agent_checkout_session", "agent_replay", "buyer", "buyer_address",
                 "cart", "category", "favorite", "intent", "order_delivery",
                 "order_item", "payment", "product", "product_image", "seller", "shipment",
                 "stock_restore"), tables);
