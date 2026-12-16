@@ -1,4 +1,12 @@
-# 在线购物系统 · 第5组 · 迭代2
+# 在线购物系统 · 第 5 组
+
+## 第 6 次迭代 · Agent+ 接入与商家问答
+
+胡成溯负责 6-05、6-06 和集成回归。先读[验收规格](specs/iter6-agent-hcs/spec.md)、[设计](specs/iter6-agent-hcs/plan.md)和[任务清单](specs/iter6-agent-hcs/tasks.md)。[演示说明](docs/agent/胡成溯-接入与演示.md)列出离线检查和真实问答的不同入口。
+
+在 Windows 的 JDK 17 环境中，运行 `.\mvnw.cmd clean verify` 构建和测试，再运行 `.\verify-agent.bat` 检查独立样例。使用原商城仍可运行 `.\run.bat`。下方迭代 2 文档保留为历史记录。
+
+## 第 2 次迭代 · 历史说明
 
 软件工程实践（I），2026-2027学年第一学期。迭代周期2026-10-09～10-22。
 

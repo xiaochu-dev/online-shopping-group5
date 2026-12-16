@@ -1,7 +1,7 @@
 # 放在有域名和公网入口的 HTTPS 反向代理上，先配置 AGENT_DOMAIN。
 # 仅转发课程约定的路径，不公开卖家后台。图片、买家订单链接须另配商城正式域名。
 {$AGENT_DOMAIN} {
-    @agent path /.well-known/acp.json /api/agent/feed /api/agent/chat /carts /carts/* /checkout_sessions /checkout_sessions/*
+    @agent path /.well-known/acp.json /api/agent/feed /api/agent/products /api/agent/chat /carts /carts/* /checkout_sessions /checkout_sessions/*
     handle @agent {
         reverse_proxy 127.0.0.1:8080
     }

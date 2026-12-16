@@ -103,7 +103,7 @@ shop:
     # 公网 HTTPS 根地址：feed 的图片、结算会话的 links、订单回跳链接都按它拼绝对路径。
     # 协议第 2 节要求图片必须是顾客浏览器能直接打开的公网地址，localhost 会显示空白。
     # 部署后由组长（胡成溯）改成隧道/域名地址，或设环境变量 SHOP_PUBLIC_BASE_URL。
-    public-base-url: ${SHOP_PUBLIC_BASE_URL:${AGENT_PUBLIC_BASE_URL:http://127.0.0.1:8080}}
+    public-base-url: ${SHOP_PUBLIC_BASE_URL:${AGENT_PUBLIC_BASE_URL:${agent.public-base-url:http://127.0.0.1:8080}}}
     checkout:
       # 结算会话有效期（分钟）：超时后按「会话不存在」处理，避免智能体拿着几天前的会话下单
       expire-minutes: 1440

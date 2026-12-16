@@ -56,7 +56,7 @@ final class AgentFilter extends OncePerRequestFilter {
                 throw new AgentFailure(401, "UNAUTHORIZED", "缺少有效的商城访问密钥", "Authorization");
             }
             if (!AgentDiscovery.VERSION.equals(req.getHeader("API-Version"))) {
-                throw AgentFailure.invalid("API-Version", "请使用协议版本 " + AgentDiscovery.VERSION);
+                throw AgentFailure.invalid("$.headers.API-Version", "请使用协议版本 " + AgentDiscovery.VERSION);
             }
             String path = UrlPathHelper.defaultInstance.getPathWithinApplication(req);
             if (path.equals(AgentDiscovery.CHAT) && !"POST".equals(req.getMethod())
@@ -77,9 +77,11 @@ final class AgentFilter extends OncePerRequestFilter {
                 throw new AgentFailure(415, "INVALID_PARAMS", "请求体格式应为 application/json", "Content-Type");
             }
             String route = req.getRequestURI() + "?" + (req.getQueryString() == null ? "" : req.getQueryString());
-            var reply = replay.run(key.toLowerCase(Locale.ROOT), digest(route, body),
+            // 按资源隔离重试。查询参数仍是内容的一部分，不能通过修改查询绕开同键冲突。
+            var reply = replay.run(key.toLowerCase(Locale.ROOT), digest(path, new byte[0]), digest(route, body),
                     path.equals(AgentDiscovery.CHAT), () -> dispatch(chain, new JsonRequest(req, body), res));
-            if (reply.replayed() || orderAlreadyExists(reply)) res.setHeader("Idempotent-Replayed", "true");
+            // 换键完成已有订单时，结算控制器保留原订单并负责设置相同的响应头。
+            if (reply.replayed()) res.setHeader("Idempotent-Replayed", "true");
             write(res, reply.status(), reply.body());
         } catch (AgentFailure failure) {
             write(res, failure.status, mapper.writeValueAsBytes(failure.error));
@@ -97,12 +99,6 @@ final class AgentFilter extends OncePerRequestFilter {
         } catch (IOException | ServletException ex) {
             throw new IllegalStateException(ex);
         }
-    }
-
-    /** 409 ORDER_ALREADY_EXISTS 带回的是已生成的订单，同样属于「未产生新动作」的重放 */
-    private static boolean orderAlreadyExists(AgentReplay.Reply reply) {
-        return reply.status() == 409
-                && new String(reply.body(), StandardCharsets.UTF_8).contains("\"code\":\"ORDER_ALREADY_EXISTS\"");
     }
 
     private static void write(HttpServletResponse res, int status, byte[] body) throws IOException {
