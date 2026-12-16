@@ -42,7 +42,12 @@ public class AgentApiExceptionHandler {
         ErrorResponse body = new ErrorResponse(code.getType(), code.getCode(),
                 ex.getMessage() == null ? code.getMessage() : ex.getMessage(),
                 ex.getParam(), orderOf(ex));
-        return ResponseEntity.status(code.getHttpStatus()).body(body);
+        ResponseEntity.BodyBuilder builder = ResponseEntity.status(code.getHttpStatus());
+        if (code == AgentErrorCode.ORDER_ALREADY_EXISTS) {
+            // 补充澄清：409 ORDER_ALREADY_EXISTS 返回原订单，响应头同样带重放标志
+            builder.header("Idempotent-Replayed", "true");
+        }
+        return builder.body(body);
     }
 
     /** 下单链路里透出的页面型业务异常（如地址为空），同样翻成协议错误 */

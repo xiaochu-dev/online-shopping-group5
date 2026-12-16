@@ -92,7 +92,7 @@ public class OrderCreateProvider implements OrderCreatePort {
     @Override
     @Transactional
     public Result createOrder(Long buyerId, List<CartCheckoutLine> lines) {
-        return doCreate(buyerId, lines, null);
+        return doCreate(buyerId, lines, null, true, null, null);
     }
 
     // ==================================================================
@@ -112,14 +112,35 @@ public class OrderCreateProvider implements OrderCreatePort {
      */
     @Transactional
     public Result createOrder(Long buyerId, List<CartCheckoutLine> lines, String address) {
-        return doCreate(buyerId, lines, address);
+        return doCreate(buyerId, lines, address, true, null, null);
+    }
+
+    /**
+     * 智能体结算下单（12-15 补充澄清）：地址可为空、收货人/电话可覆盖。
+     *
+     * <p>与 Web 下单的差别只在两处：① 未传 {@code shipping_address} 时地址允许为空，
+     * 订单照样生成待支付单（「发货前必须有有效收货地址」由订单域的发货校验兜底）；
+     * ② {@code shipping_address} 的收货人/电话写进订单快照，没有就用商城账号资料。</p>
+     *
+     * @param buyerId       解析/自动建号后的本地买家
+     * @param lines         明细
+     * @param recipientName 收货人（可空，空则用账号用户名）
+     * @param contactPhone  收货电话（可空，空则用账号电话）
+     * @param address       收货地址（可空，空则回落到账号默认交易地点；仍空也允许）
+     * @return 下单结果
+     */
+    @Transactional
+    public Result createOrderForAgent(Long buyerId, List<CartCheckoutLine> lines,
+                                      String recipientName, String contactPhone, String address) {
+        return doCreate(buyerId, lines, address, false, recipientName, contactPhone);
     }
 
     // ==================================================================
     // 主流程
     // ==================================================================
 
-    private Result doCreate(Long buyerId, List<CartCheckoutLine> lines, String addressOverride) {
+    private Result doCreate(Long buyerId, List<CartCheckoutLine> lines, String addressOverride,
+                            boolean addressRequired, String recipientOverride, String phoneOverride) {
         if (buyerId == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND, "请先登录后再下单");
         }
@@ -161,7 +182,7 @@ public class OrderCreateProvider implements OrderCreatePort {
 
         // 地址先落定，再动库存：地址没填是「还没走到下单」的状态，
         // 不该先去扣一趟再回滚——回滚虽然安全，但没必要让并发窗口多开一次
-        String address = resolveAddress(buyer, addressOverride);
+        String address = resolveAddress(buyer, addressOverride, addressRequired);
 
         // 第二轮：逐件扣库存。缺货件不进订单，但也不影响其余件
         StockBatchPort.DeductResult deducted = stockBatchPort.deduct(demands);
@@ -186,8 +207,8 @@ public class OrderCreateProvider implements OrderCreatePort {
         Intent intent = new Intent();
         intent.setProductId(accepted.keySet().iterator().next());
         intent.setBuyerId(buyerId);
-        intent.setBuyerName(blankToEmpty(buyer.getUsername()));
-        intent.setPhone(blankToEmpty(buyer.getPhone()));
+        intent.setBuyerName(blankToEmpty(pick(recipientOverride, buyer.getUsername())));
+        intent.setPhone(blankToEmpty(pick(phoneOverride, buyer.getPhone())));
         intent.setTradeAddress(address);
         intent.setStatus(IntentStatus.PENDING_PAYMENT);
         intent.setCreatedAt(now);
@@ -245,18 +266,24 @@ public class OrderCreateProvider implements OrderCreatePort {
     /**
      * 交易地点：本次填的优先，否则用注册时的默认地点。
      *
-     * <p>都为空直接拒绝。绝不能把空地址写进订单——卖家拿到一条没有交付地点的订单
-     * 既发不了货也说不清，最后只能人工清库（A.2 的结论）。</p>
+     * <p>Web 入口都要求必须有地址（{@code addressRequired=true}）：绝不能把空地址写进订单——
+     * 卖家拿到一条没有交付地点的订单既发不了货也说不清。智能体单例外（补充澄清：
+     * 未传 {@code shipping_address} 仍生成待支付单），由发货前的地址校验拦住。</p>
      */
-    private String resolveAddress(Buyer buyer, String addressOverride) {
+    private String resolveAddress(Buyer buyer, String addressOverride, boolean required) {
         String address = StringUtils.hasText(addressOverride)
                 ? addressOverride.trim()
                 : blankToEmpty(buyer.getDefaultPlace()).trim();
-        if (address.isEmpty()) {
+        if (required && address.isEmpty()) {
             throw new BusinessException(ErrorCode.PARAM_INVALID,
                     "请先填写交易地点（可在个人资料的「默认交易地点」里预先填好）");
         }
         return address;
+    }
+
+    /** 非空覆盖值优先，否则回落账号资料 */
+    private static String pick(String override, String fallback) {
+        return StringUtils.hasText(override) ? override.trim() : fallback;
     }
 
     private String joinShortageText(List<Shortage> shortages) {

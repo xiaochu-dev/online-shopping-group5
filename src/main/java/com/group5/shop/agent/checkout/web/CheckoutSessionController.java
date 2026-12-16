@@ -82,7 +82,7 @@ public class CheckoutSessionController {
             @PathVariable("sessionId") String sessionId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @RequestBody(required = false) CompleteRequest request) {
-        return respond(HttpStatus.OK, orderService.complete(sessionId, idempotencyKey));
+        return respond(HttpStatus.OK, orderService.complete(sessionId, idempotencyKey, request));
     }
 
     /** 4.5 取消会话 */

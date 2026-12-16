@@ -43,7 +43,7 @@ public class CheckoutSession {
     /** 平台侧 buyer.name，仅作展示 */
     private String platformBuyerName;
 
-    /** 绑定到的本地买家 id；创建时解析完成 */
+    /** 本地买家 id：创建时占 0，complete 按 buyer.phone 解析/自动建号后回写 */
     private Long buyerId;
 
     private String currency;

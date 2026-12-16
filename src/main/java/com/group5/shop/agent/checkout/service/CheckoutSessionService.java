@@ -12,7 +12,6 @@ import com.group5.shop.agent.checkout.web.AgentCheckoutDtos.CreateSessionRequest
 import com.group5.shop.agent.checkout.web.AgentCheckoutDtos.SessionResponse;
 import com.group5.shop.agent.checkout.web.AgentCheckoutDtos.UpdateSessionRequest;
 import com.group5.shop.agent.checkout.web.AgentErrorCode;
-import com.group5.shop.buyer.domain.Buyer;
 import com.group5.shop.common.util.TimeUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
@@ -61,7 +60,6 @@ public class CheckoutSessionService {
     private final CheckoutLineMapper lineMapper;
     private final CheckoutLineResolver lineResolver;
     private final CheckoutViewAssembler assembler;
-    private final BuyerBindingService bindingService;
     private final AgentPlatformProperties properties;
 
     private final SecureRandom random = new SecureRandom();
@@ -70,13 +68,11 @@ public class CheckoutSessionService {
                                   CheckoutLineMapper lineMapper,
                                   CheckoutLineResolver lineResolver,
                                   CheckoutViewAssembler assembler,
-                                  BuyerBindingService bindingService,
                                   AgentPlatformProperties properties) {
         this.sessionMapper = sessionMapper;
         this.lineMapper = lineMapper;
         this.lineResolver = lineResolver;
         this.assembler = assembler;
-        this.bindingService = bindingService;
         this.properties = properties;
     }
 
@@ -87,6 +83,10 @@ public class CheckoutSessionService {
     /**
      * 创建结算会话。
      *
+     * <p>12-15 补充澄清后的口径：{@code buyer} 四字段均可选，创建阶段不要求已绑定商城账号、
+     * 也不要求先填地址——买家的商城账号在 {@code complete} 时按 {@code buyer.phone} 解析/自动建号
+     * （见 {@link BuyerIdentityService}），{@code shipping_address} 也是 {@code complete} 才传。</p>
+     *
      * @param request        协议 4.1 的请求体
      * @param idempotencyKey 请求头 {@code Idempotency-Key}
      * @return 会话响应，以及「是否为重放」
@@ -96,17 +96,16 @@ public class CheckoutSessionService {
         String key = requireKey(idempotencyKey);
         CreateSessionRequest body = request == null
                 ? new CreateSessionRequest(null, null, null) : request;
-        String platformBuyerId = body.buyer() == null ? null : body.buyer().id();
+        String platformBuyerId = text(body.buyer() == null ? null : body.buyer().id());
+        String platformBuyerName = text(body.buyer() == null ? null : body.buyer().name());
+        String platformBuyerPhone = text(body.buyer() == null ? null : body.buyer().phone());
 
-        // 1) 买家必须已绑定商城账号且填了默认交易地点
-        Buyer buyer = bindingService.requireCheckoutBuyer(platformBuyerId);
-
-        // 2) 明细：合并、校验、取现价
+        // 1) 明细：合并、校验、取现价（创建阶段不扣库存、不碰买家账号）
         String currency = normalizeCurrency(body.currency());
         List<ResolvedLine> lines = lineResolver.resolve(body.lineItems());
-        String fingerprint = fingerprint(buyer.getId(), currency, lines);
+        String fingerprint = fingerprint(platformBuyerId, platformBuyerPhone, currency, lines);
 
-        // 3) 同一个键先查一遍（正常重试走这里，命中唯一索引是并发兜底）
+        // 2) 同一个键先查一遍（正常重试走这里，命中唯一索引是并发兜底）
         CheckoutSession existing = findByCreateKey(key);
         if (existing != null) {
             return replay(existing, fingerprint);
@@ -115,9 +114,10 @@ public class CheckoutSessionService {
         long now = TimeUtils.nowMillis();
         CheckoutSession session = new CheckoutSession();
         session.setId(newSessionId(now));
-        session.setPlatformBuyerId(platformBuyerId.trim());
-        session.setPlatformBuyerName(body.buyer().name() == null ? "" : body.buyer().name());
-        session.setBuyerId(buyer.getId());
+        session.setPlatformBuyerId(platformBuyerId);
+        session.setPlatformBuyerName(platformBuyerName);
+        // 买家账号要到 complete 才能确定：这里先占 0，完成时回写真实 buyer_id
+        session.setBuyerId(0L);
         session.setCurrency(currency);
         session.setStatus(CheckoutSession.IN_PROGRESS);
         session.setTotalCents(totalOf(lines));
@@ -331,18 +331,24 @@ public class CheckoutSessionService {
     }
 
     /**
-     * 创建请求的指纹：买家 + 币种 + 明细（商品与数量，按请求顺序）。
+     * 创建请求的指纹：平台买家标识（手机号优先）+ 币种 + 明细（商品与数量，按请求顺序）。
      *
-     * <p>不包含游客姓名、时间戳这些会变但不影响结果的字段——只要「谁、买什么、买几件」
-     * 一致，就当成同一份请求。</p>
+     * <p>不包含本地 buyerId：创建阶段还没解析商城账号。同一平台买家（手机号一致）的
+     * 同明细请求，指纹相同；换了手机号或明细则视为「同键不同请求」。</p>
      */
-    private static String fingerprint(Long buyerId, String currency, List<ResolvedLine> lines) {
+    private static String fingerprint(String platformBuyerId, String phone,
+                                      String currency, List<ResolvedLine> lines) {
+        String identity = !phone.isEmpty() ? "phone:" + phone : "pid:" + platformBuyerId;
         StringBuilder builder = new StringBuilder()
-                .append(buyerId).append('|').append(currency).append('|');
+                .append(identity).append('|').append(currency).append('|');
         for (ResolvedLine line : lines) {
             builder.append(line.productId()).append('x').append(line.quantity()).append(',');
         }
         return sha256(builder.toString());
+    }
+
+    private static String text(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private static String sha256(String text) {

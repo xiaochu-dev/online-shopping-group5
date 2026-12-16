@@ -15,18 +15,12 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 /**
- * 平台买家 → 本地账号的绑定（第 6 次迭代 6-03）。
+ * 平台买家 → 本地账号的绑定（第 6 次迭代 6-03，旧方案）。
  *
- * <h2>为什么必须有这一步</h2>
- * <p>协议里 {@code complete} 只带 {@code buyer:{id,name}}，没有商城的登录态。
- * 如果按 id 猜、或默认挂给某位真实用户，就会出现「别人替你下单」；
- * 如果按邮箱匹配，{@code buyer} 表里根本没有邮箱列。所以采用显式绑定：
- * 顾客登录商城后把平台 buyer.id 认领到自己账号下，绑定关系落
- * {@code agent_buyer_binding}，之后智能体拿这个 id 下单才被接受。</p>
- *
- * <h2>未绑定时怎么引导</h2>
- * <p>错误对象里的 {@code message} 直接带绑定页地址（{@code /agent/bind?platform_buyer_id=...}），
- * 智能体把这句话转给顾客即可。这比返回一个「请先注册」的空话有用——顾客点开就能认领。</p>
+ * <p><b>12-16 更新</b>：12-15 补充澄清改为「按 {@code buyer.phone} 匹配、未注册自动建号」
+ * （见 {@link BuyerIdentityService}），结算链路已不再调用本类的
+ * {@code requireCheckoutBuyer / requireBoundBuyer}；{@code agent_buyer_binding} 表与
+ * {@code /agent/bind} 认领页保留可用，{@link #findByPlatformId}、{@link #bind} 供认领页使用。</p>
  *
  * @author 周到（第 6 次迭代）
  */

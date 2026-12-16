@@ -28,15 +28,22 @@ public final class AgentCheckoutDtos {
     // ==================================================================
 
     /**
-     * 平台买家。
+     * 平台买家（12-15 补充澄清：统一四字段，全部可选）。
      *
-     * <p>协议里只有 {@code id} 和 {@code name}（{@code email} 只在 Cart 创建时出现）。
-     * 这里的 {@code email} 字段只是宽容接收，不参与匹配——账号绑定走
-     * {@code agent_buyer_binding} 表，不靠邮箱猜。</p>
+     * <p>{@code id/name/email} 只是平台侧标识，不参与商城账号归属；
+     * 身份锚是 {@code phone}——{@code complete} 时按它匹配商城账号，
+     * 未注册就自动建号（见 {@code BuyerIdentityService}）。</p>
      */
     public record BuyerRef(@JsonProperty("id") String id,
                            @JsonProperty("name") String name,
-                           @JsonProperty("email") String email) {
+                           @JsonProperty("email") String email,
+                           @JsonProperty("phone") String phone) {
+    }
+
+    /** 收货地址（12-15 补充澄清：complete 的可选字段，未传也能生成待支付单） */
+    public record ShippingAddress(@JsonProperty("recipient") String recipient,
+                                  @JsonProperty("phone") String phone,
+                                  @JsonProperty("address") String address) {
     }
 
     /** 请求里的一行：商品 id + 数量 */
@@ -54,8 +61,16 @@ public final class AgentCheckoutDtos {
     public record UpdateSessionRequest(@JsonProperty("line_items") List<LineItemRef> lineItems) {
     }
 
-    /** 完成下单的请求体（协议 4.4）：课程版没有 payment_data，buyer 仅作核对 */
-    public record CompleteRequest(@JsonProperty("buyer") BuyerRef buyer) {
+    /**
+     * 完成下单的请求体（协议 4.4 / 12-15 补充澄清）。
+     *
+     * <ul>
+     *   <li>{@code buyer.phone}：身份锚，按手机号找/建商城账号，订单必须归属注册账号</li>
+     *   <li>{@code shipping_address}：可选；传了就写进订单快照，不传也照常生成待支付单</li>
+     * </ul>
+     */
+    public record CompleteRequest(@JsonProperty("buyer") BuyerRef buyer,
+                                  @JsonProperty("shipping_address") ShippingAddress shippingAddress) {
     }
 
     // ==================================================================

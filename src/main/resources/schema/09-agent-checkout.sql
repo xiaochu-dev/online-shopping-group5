@@ -6,8 +6,9 @@
 --        └──────cancel──────▶ canceled
 --
 -- 三张表：
---   agent_buyer_binding    平台 buyer.id ↔ 本地 buyer.id 的绑定（订单归属的唯一依据）
---   agent_checkout_session 结算会话头：状态、金额、幂等键、订单关联
+--   agent_buyer_binding    平台 buyer.id ↔ 本地 buyer.id 的绑定（12-13 旧方案；12-15 补充澄清改为手机号
+--                          隐形注册后，结算链路不再查它，表和认领页保留可用）
+--   agent_checkout_session 结算会话头：状态、金额、幂等键、订单关联（buyer_id 创建时占 0，完成时回写真实账号）
 --   agent_checkout_line    会话明细：商品、数量、**创建/修改时**的单价快照
 --
 -- 为什么金额存分而不是元：协议第 0 节要求整数最小单位，全程用 long，不出现浮点。
@@ -19,9 +20,9 @@
 -- 平台买家 ↔ 本地账号绑定
 -- --------------------------------------------------------------------------
 -- 协议里 complete 只带 buyer:{id,name}，没有商城的登录态，所以「这笔单记在谁名下」
--- 必须由我们自己定。当前口径：智能体下单前先查这张表；查不到就拒绝下单（400
--- BUYER_NOT_BOUND），并回一个绑定页地址，让顾客登录商城后自己认领，绝不默认
--- 挂到某一位真实用户名下（那会变成「别人替你下单」）。
+-- 12-13 曾定为：下单前先查这张表；查不到就拒绝下单（400 BUYER_NOT_BOUND），并回一个绑定页地址。
+-- 【12-16 更新】12-15 补充澄清改为按 buyer.phone 匹配商城账号、未注册自动建号（见 BuyerIdentityService），
+-- 订单归属不再查这张表；本表与 /agent/bind 认领页仅保留可用，不再返回 BUYER_NOT_BOUND。
 CREATE TABLE IF NOT EXISTS agent_buyer_binding
 (
     platform_buyer_id TEXT    PRIMARY KEY,           -- 平台侧 buyer.id，字符串

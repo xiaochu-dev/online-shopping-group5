@@ -9,8 +9,10 @@ import com.group5.shop.agent.checkout.port.ProductSnapshotPort;
 import com.group5.shop.agent.checkout.port.ProductSnapshotPort.ProductSnapshot;
 import com.group5.shop.agent.checkout.service.CheckoutSessionService.Outcome;
 import com.group5.shop.agent.checkout.web.AgentApiException;
+import com.group5.shop.agent.checkout.web.AgentCheckoutDtos.CompleteRequest;
 import com.group5.shop.agent.checkout.web.AgentCheckoutDtos.OrderView;
 import com.group5.shop.agent.checkout.web.AgentCheckoutDtos.SessionResponse;
+import com.group5.shop.agent.checkout.web.AgentCheckoutDtos.ShippingAddress;
 import com.group5.shop.agent.checkout.web.AgentErrorCode;
 import com.group5.shop.buyer.domain.Buyer;
 import com.group5.shop.cart.port.CartCheckoutLine;
@@ -64,7 +66,7 @@ public class CheckoutOrderService {
     private final CheckoutLineMapper lineMapper;
     private final CheckoutSessionService sessionService;
     private final CheckoutViewAssembler assembler;
-    private final BuyerBindingService bindingService;
+    private final BuyerIdentityService identityService;
     private final ProductSnapshotPort productPort;
     private final OrderCreateProvider orderCreateProvider;
 
@@ -72,14 +74,14 @@ public class CheckoutOrderService {
                                 CheckoutLineMapper lineMapper,
                                 CheckoutSessionService sessionService,
                                 CheckoutViewAssembler assembler,
-                                BuyerBindingService bindingService,
+                                BuyerIdentityService identityService,
                                 ProductSnapshotPort productPort,
                                 OrderCreateProvider orderCreateProvider) {
         this.sessionMapper = sessionMapper;
         this.lineMapper = lineMapper;
         this.sessionService = sessionService;
         this.assembler = assembler;
-        this.bindingService = bindingService;
+        this.identityService = identityService;
         this.productPort = productPort;
         this.orderCreateProvider = orderCreateProvider;
     }
@@ -91,12 +93,17 @@ public class CheckoutOrderService {
     /**
      * 完成结算，生成待支付订单。
      *
+     * <p>12-15 补充澄清后的买家口径：按 {@code buyer.phone} 找商城账号，未注册就自动建号
+     * （{@link BuyerIdentityService}）；订单必须归属注册账号。{@code shipping_address} 可选：
+     * 传了就把收货人/电话/地址写进订单快照，没传也照常生成待支付单（发货前再校验地址）。</p>
+     *
      * @param sessionId      会话 id
      * @param idempotencyKey 请求头 {@code Idempotency-Key}
+     * @param request        协议 4.4 的请求体（buyer.phone、可选 shipping_address）
      * @return 会话响应（status=completed，带 order），以及是否为重放
      */
     @Transactional
-    public Outcome<SessionResponse> complete(String sessionId, String idempotencyKey) {
+    public Outcome<SessionResponse> complete(String sessionId, String idempotencyKey, CompleteRequest request) {
         String key = requireKey(idempotencyKey);
         CheckoutSession session = sessionService.requireSession(sessionId);
 
@@ -109,8 +116,15 @@ public class CheckoutOrderService {
                     "会话已取消，无法完成下单；如需继续购买请重新创建结算会话", null);
         }
 
-        // 买家状态重新核对：绑定可能被解除、地址可能被清空
-        Buyer buyer = bindingService.requireCheckoutBuyer(session.getPlatformBuyerId());
+        // 买家：手机号是身份锚；未注册则在本事务里自动建号（后续失败会一起回滚）
+        String phone = request == null || request.buyer() == null ? null : request.buyer().phone();
+        Buyer buyer = identityService.resolveOrRegister(phone);
+
+        // 收货地址：可选，未传时订单仍可生成
+        ShippingAddress shipping = request == null ? null : request.shippingAddress();
+        String recipient = shipping == null ? null : shipping.recipient();
+        String shipPhone = shipping == null ? null : shipping.phone();
+        String shipAddress = shipping == null ? null : shipping.address();
 
         // 明细按「会话行 + 商品现价」重建，顺便做一次快速库存判断
         List<CheckoutLine> lines = lineMapper.selectBySession(session.getId());
@@ -171,16 +185,18 @@ public class CheckoutOrderService {
                     .set(CheckoutLine::getProductName, line.getProductName()));
         }
 
-        // 调下单服务：同一事务，扣库存 + 建订单 + 明细快照
-        OrderCreatePort.Result result = createOrder(buyer, refreshed);
+        // 调下单服务：同一事务，扣库存 + 建订单 + 明细快照；地址可空（智能体单允许后补）
+        OrderCreatePort.Result result = createOrder(buyer, refreshed, recipient, shipPhone, shipAddress);
 
-        // 关联订单：唯一索引兜底，一个会话只能有一张单
+        // 关联订单：唯一索引兜底，一个会话只能有一张单；同时回写解析出的买家账号
         sessionMapper.update(null, Wrappers.<CheckoutSession>lambdaUpdate()
                 .eq(CheckoutSession::getId, session.getId())
+                .set(CheckoutSession::getBuyerId, buyer.getId())
                 .set(CheckoutSession::getOrderId, result.orderId())
                 .set(CheckoutSession::getOrderNo, result.orderNo())
                 .set(CheckoutSession::getUpdatedAt, TimeUtils.nowMillis()));
 
+        session.setBuyerId(buyer.getId());
         session.setStatus(CheckoutSession.COMPLETED);
         session.setCompleteKey(key);
         session.setCompletedAt(now);
@@ -204,14 +220,16 @@ public class CheckoutOrderService {
      * 仍会返回一张「少了那件」的订单。智能体这里不能接受这种结果：抛异常把事务整体回滚，
      * 那部分已经扣掉的库存和已建的订单会一起撤销。</p>
      */
-    private OrderCreatePort.Result createOrder(Buyer buyer, List<CheckoutLine> lines) {
+    private OrderCreatePort.Result createOrder(Buyer buyer, List<CheckoutLine> lines,
+                                               String recipientName, String contactPhone, String address) {
         List<CartCheckoutLine> request = lines.stream()
                 .map(line -> new CartCheckoutLine(line.getProductId(), line.getQuantity(),
                         line.getUnitPriceCents() == null ? 0L : line.getUnitPriceCents()))
                 .toList();
         OrderCreatePort.Result result;
         try {
-            result = orderCreateProvider.createOrder(buyer.getId(), request);
+            result = orderCreateProvider.createOrderForAgent(
+                    buyer.getId(), request, recipientName, contactPhone, address);
         } catch (BusinessException ex) {
             throw translate(ex);
         }

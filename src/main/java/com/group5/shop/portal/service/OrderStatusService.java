@@ -72,6 +72,12 @@ public class OrderStatusService {
                 || !(IntentStatus.canChooseDelivery(expectedStatus) || IntentStatus.SHIPPED.equals(expectedStatus))) {
             throw new BusinessException(ErrorCode.PARAM_INVALID, "订单当前无法发货，请刷新后重试");
         }
+        // 12-15 补充澄清：complete 未传 shipping_address 的订单也能生成，
+        // 但发货前必须有有效收货地址，否则禁止发货
+        if (!StringUtils.hasText(intent.getTradeAddress())) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID,
+                    "订单缺少有效收货地址，请补填收货地址后再发货");
+        }
         move(intent, IntentStatus.SHIPPED, null);
     }
 

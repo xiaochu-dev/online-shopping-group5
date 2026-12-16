@@ -79,7 +79,7 @@ final class AgentFilter extends OncePerRequestFilter {
             String route = req.getRequestURI() + "?" + (req.getQueryString() == null ? "" : req.getQueryString());
             var reply = replay.run(key.toLowerCase(Locale.ROOT), digest(route, body),
                     path.equals(AgentDiscovery.CHAT), () -> dispatch(chain, new JsonRequest(req, body), res));
-            if (reply.replayed()) res.setHeader("Idempotent-Replayed", "true");
+            if (reply.replayed() || orderAlreadyExists(reply)) res.setHeader("Idempotent-Replayed", "true");
             write(res, reply.status(), reply.body());
         } catch (AgentFailure failure) {
             write(res, failure.status, mapper.writeValueAsBytes(failure.error));
@@ -97,6 +97,12 @@ final class AgentFilter extends OncePerRequestFilter {
         } catch (IOException | ServletException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    /** 409 ORDER_ALREADY_EXISTS 带回的是已生成的订单，同样属于「未产生新动作」的重放 */
+    private static boolean orderAlreadyExists(AgentReplay.Reply reply) {
+        return reply.status() == 409
+                && new String(reply.body(), StandardCharsets.UTF_8).contains("\"code\":\"ORDER_ALREADY_EXISTS\"");
     }
 
     private static void write(HttpServletResponse res, int status, byte[] body) throws IOException {
