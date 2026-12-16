@@ -17,14 +17,14 @@
 | [x] | T07a | 集成回归 | G1–G8、Q1–Q8 | 全部模块；结果记入 verification「最终回归与打包」 | `clean verify`：**28 个测试类、254 项通过**，0 失败 0 错误 0 跳过；比小组基线多 11 项 | — |
 | [x] | T07b | 打包、启动 JAR 后走真实 HTTP | 全部 | `online-shopping-group5.jar`、`target/agent-reports/check-*.html` | 独立样例库启动：离线入口 **11 项通过**；临时文件库跨两次 Java 进程核对 **12 个条件**通过；JAR SHA-256 见 verification | — |
 | [x] | T07c | 整理验收报告、使用说明与交付版本 | 验收规则 | `specs/iter6-agent-hcs/verification.md`、`docs/agent/胡成溯-接入与演示.md`、`docs/agent/第6次迭代-胡成溯测试记录.md`、`review.md`、`00-评审速览.html` | 命令、版本、通过数与局限齐全；「待验」项单列；文档互链（运行方法 / 规格 / 设计 / 任务）可达 | — |
-| [ ] | T08 | 用已配置的国产大模型执行五个在售商品问题并核实回答 | Q1–Q5 | `verify-agent.bat -Live`；记录商品、问题、回答、耗时、人工判定 | 真实结果按 [Q1–Q5](spec.md)「必含 / 禁含」逐题留证，**不能用本地替身勾选** | 尚未配置计费模型 key / 未在本轮执行 |
-| [ ] | T09 | 在老师平台登记并从平台侧测试连接与转接 | 外部验收 | 商家接入页登记（含商家密钥、四个入口地址）；平台返回与截图 | 以老师平台返回和脱敏截图为准（含「测试连接」结果） | 未部署公网域名；2026-12-16 20:02 本机仍无法解析课程 Wiki 列出的商家接入域名 |
-| [ ] | T10 | 组内复核并合入 `iter6` | 全部 | `AgentReplay` / `AgentFilter` 的复核意见 + `hcs/iter6-sdd` → `iter6` 的 PR 合入记录 | 复核意见关闭；`hcs/iter6-sdd` 合入 `iter6` 后组内复跑通过 | 待组内（周到 / 黄程宇）评审排期 |
+| [x] | T08 | 用已配置的国产大模型执行五个在售商品问题并核实回答 | Q1–Q5 | `verify-agent.bat -Live`；报告 `target/agent-reports/check-20261216-225031-678.html` | **2026-12-16 22:50 执行**：Q1–Q5 按「必含 / 禁含」人工核对 **5/5 通过**；耗时 1718 / 653 / 1514 / 574 / 768 ms | — |
+| [ ] | T09 | 在老师平台登记并从平台侧测试连接与转接 | 外部验收 | 商家接入页登记（含商家密钥、四个入口地址）；平台返回与截图 | 以老师平台返回和脱敏截图为准（含「测试连接」结果） | 未部署公网 HTTPS 实例；2026-12-16 20:02、22:50 两次核对：课程 Wiki（12-15 版）列出的商家接入域名解析均为 NXDOMAIN |
+| [x] | T10 | 组内复核并合入 `iter6` | 全部 | `AgentReplay` / `AgentFilter` 复核；PR #8（`hcs/iter6-sdd` → `iter6`，合并提交 **`c8aa9bf`**） | 复核通过；已合入 `iter6`；本地 254 项测试通过 | — |
 
 **脚注**
 
 ① T01b 的 8 项失败名单（改代码前的旧实现）：`discoveryListsPublicEndpoints`、`versionAndUuidAreMandatory`、`invalidVersionsAreReportedBeforeAnyOperation`、`chatAndActualCartMayReuseOneUuidIndependently`、`feedProductFactsAndFollowUpStaySeparateFromPolicyAndPrivateFields`、`wrongScalarTypeAndBadHistoryReportExactFields`、`invalidOrInterruptedAnswersCannotBecomeSuccessfulReplays`、`responseBodyMustAlsoFitInTheTimeBudget`。
 
-**状态口径**：已勾 `T01a–T07c` 共 11 项；`T08`、`T09`、`T10` 未勾并写明阻塞条件，**不计入**自动化通过数。T01a 的 243 项与 T07a 的 254 项均为同一 `clean test/verify` 口径，差值 11 项的说明见 verification。
+**状态口径**：已勾 `T01a–T08`、`T10` 共 13 项（T10 依据 PR #8 合并提交 `c8aa9bf`）；`T09` 未勾并写明阻塞条件，不计入自动化通过数。T01a 的 243 项与 T07a 的 254 项均为同一 `clean test/verify` 口径，差值 11 项的说明见 verification。
 
 本地结果见 [验收记录](verification.md)。
