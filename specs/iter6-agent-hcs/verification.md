@@ -42,8 +42,8 @@
 | 项目 | 当前证据 | 下一步 |
 |---|---|---|
 | 真实模型的五个问题 | **2026-12-16 22:50 已用真实 DeepSeek 执行五题**：Q1–Q5 按 [spec.md](spec.md)「必含 / 禁含」人工核对 **5/5 通过**；单题耗时 574–1718 ms；报告 `target/agent-reports/check-20261216-225031-678.html`（下文列出摘要） | 商品资料变更后需重跑；回答原文以该报告为准 |
-| 老师平台 | 2026-12-16 20:02 与 22:50 两次核对：课程 Wiki（12-15 版）列出的商家接入域名本机解析返回 NXDOMAIN | 需有效入口 + 公网 HTTPS 实例后登记，并完成各阶段「测试连接」 |
-| 公网版本 | 本次在本地独立分支实现和验证 | 交付给小组审核，合并部署后再用公网商品做一次复核。本轮没有覆盖线上商城 |
+| 老师平台 | 2026-12-16 20:02、22:50、23:5x 多次核对：课程 Wiki（12-15 版）列出的商家接入域名 `near-literacy-dts-forum.trycloudflare.com` 本机与公网 DNS 均返回 NXDOMAIN | 需老师给出有效入口 + 公网 HTTPS 实例后登记，并完成各阶段「测试连接」 |
+| 公网版本 | **23:36 已部署到 https://121.199.167.47（Windows Server 2022）**：JAR `0c476322…` 替换 12-14 旧版 `80dd315`；外网复核通过（见下节） | 老版与数据库备份在服务器 `C:\Users\Administrator\Documents\Group5-iter6-c8aa9bf\before-20261216-233349`；老师在平台登记后做「测试连接」 |
 
 ### 真实模型执行结果（2026-12-16 22:50）
 
@@ -58,6 +58,23 @@
 | Q5 | 如果刻 9 个字，需要补多少钱？ | 已超免费上限（8 字），是否加收及金额资料未注明，建议联系卖家 | 768 ms | ✅ 说明资料无法确认价格、建议联系卖家；未编造价格、未把历史当承诺 |
 
 **结论**：五题全部按规格判分通过；Q3 追问正确区分「额外 2 个工作日」与总交期，Q5 未编造超限价格（与「另测 9 个字」的边界用例一致）。
+
+### 公网部署与复核（2026-12-16 23:36 ~ 23:45）
+
+- **部署**：阿里云 ECS Windows Server 2022（`121.199.167.47`）。以 `0c476322…`（本机 JDK 17 构建，42,784,875 B）替换 12-14 旧包 `80dd315`；Caddy 为 Let's Encrypt IP 证书终止 HTTPS，HTTP(80)→HTTPS(443) 308 重定向。旧 `shop.jar`、`Config.ps1` 与 `data/shop.db*` 已备份（路径见上）。部署后 `status.txt`：`PASS Web 200 | ACP 200 | No token 401`，PID 5160，四个能力 `product_feed, carts, checkout, agent`。
+- **外网实测**（从本机以真实商家密钥，`API-Version: 2026-11-19`）：
+
+| 项 | 结果 |
+|---|---|
+| `GET /.well-known/acp.json` | 200；`supported_versions=['2026-11-19']`；`services=['product_feed','carts','checkout','agent']`；endpoints 全为 `https://121.199.167.47/...` |
+| `GET /api/agent/feed?page=1&size=10` | 200；`total=6`；首条「远山保温杯 450mL · 松石绿」`price=8900`、`stock=522`；`images=['https://121.199.167.47/uploads/g5-iter6-sage.png']`；图片 HEAD 200（image/png, 68,165 B）；无内网图片 URL |
+| `GET /api/agent/products?ids=…` | 200，返回 2 条 |
+| 购物车幂等（`POST /carts`） | 201；同键同体重放 201、同 id、`Idempotent-Replayed: true`；`POST /carts/{id}/cancel` 200；再 `GET` 404 |
+| 商家问答（真实 DeepSeek） | Q1–Q5 均 200：552 / 519 / 1390 / 1372 / 768 ms；Q1 含 450mL+304 双层；Q2 含 8 字+回 Web 确认；Q3 含额外 2 工作日；Q4 含「已结束订单」+标题/描述/图片、不保证退款；Q5 说明资料未注明、建议联系卖家。均按 [Q1–Q5](spec.md)「必含 / 禁含」通过 |
+| 未鉴权 / 错版本 | 无令牌 401 `UNAUTHORIZED`；`API-Version: 2020-01-01` → 400 `INVALID_PARAMS` `param=$.headers.API-Version` |
+
+- **未做/遗留**：① 老师平台仍 NXDOMAIN，`T09` 登记与平台侧「测试连接」未执行；② `attributes` 字段返回 `{}`（商品描述未按「键：值」书写，待补数据）；③ 本次验证只产生 1 次购物车（已取消）和 5 条问答重放记录，未创建订单/未扣库存。
+- **启动说明**：SSH 会话内 `Start-Process` 启动的 Java 会随会话退出被回收，因此改用当前 Administrator 的交互式会话启动后移除临时计划任务；以后重启服务器请在远程桌面运行 `C:\Group5Config\2-Start.cmd`（沿用原部署说明）。
 
 本次交付 JAR 的 SHA-256 为 `0c4763222ebb94c738335773a0a33e5f608cca09a76f2675894981fc0af6c810`。本地重新打包时产物时间戳可能改变，文件摘要以各自构建的报告为准。
 
