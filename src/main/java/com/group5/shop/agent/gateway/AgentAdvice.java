@@ -1,5 +1,6 @@
 package com.group5.shop.agent.gateway;
 
+import com.fasterxml.jackson.databind.JsonMappingException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.ResponseEntity;
@@ -19,8 +20,28 @@ class AgentAdvice {
         return ResponseEntity.status(ex.status).body(ex.error);
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, BindException.class,
-            ServletRequestBindingException.class, TypeMismatchException.class})
+    @ExceptionHandler(BindException.class)
+    ResponseEntity<AgentFailure.Error> validation(BindException ex) {
+        var field = ex.getFieldError();
+        String path = field == null ? "$" : "$." + field.getField()
+                .replace("sessionId", "session_id").replace("productId", "product_id");
+        return failure(AgentFailure.invalid(path, "请检查该字段的必填项、长度或取值范围"));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<AgentFailure.Error> json(HttpMessageNotReadableException ex) {
+        // 只返回字段路径。解析异常原文可能带有用户提交的内容。
+        StringBuilder path = new StringBuilder("$");
+        if (ex.getCause() instanceof JsonMappingException mapping) {
+            for (var part : mapping.getPath()) {
+                if (part.getFieldName() != null) path.append('.').append(part.getFieldName());
+                else if (part.getIndex() >= 0) path.append('[').append(part.getIndex()).append(']');
+            }
+        }
+        return failure(AgentFailure.invalid(path.toString(), "请检查 JSON 结构和字段类型"));
+    }
+
+    @ExceptionHandler({ServletRequestBindingException.class, TypeMismatchException.class})
     ResponseEntity<AgentFailure.Error> malformed() {
         return failure(AgentFailure.invalid("$", "请检查 JSON 结构、字段类型和必填参数"));
     }
