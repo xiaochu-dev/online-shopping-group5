@@ -1,0 +1,89 @@
+name: Docker Image Release
+
+# 手动为指定迭代版本构建并推送镜像到 GHCR。
+# 使用方式：Actions → Docker Image Release → Run workflow
+#   ref       = 要构建的分支 / 标签 / 提交（如 iter4-v1.0、iter5、ecffd78）
+#   image_tag = 推送到 GHCR 的版本标签（如 iter4-v1.0、iter5-v1.0、iter6-v1.0）
+# 推送的标签：<image_tag> 与 sha-<7 位提交号>；不覆盖 latest 与 iter2-v1.0。
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "要构建的 git ref（分支 / 标签 / 提交 SHA）"
+        required: true
+        default: "iter6"
+      image_tag:
+        description: "推送到 GHCR 的版本标签（如 iter4-v1.0）"
+        required: true
+
+env:
+  IMAGE_NAME: ghcr.io/xiaochu-dev/online-shopping-group5
+
+jobs:
+  # 第一关：跑该版本的自动化测试，不通过不构建镜像
+  test:
+    name: Run automated tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Run Maven tests
+        run: |
+          chmod +x mvnw
+          ./mvnw -B test
+
+  # 第二关：构建镜像并推送到 GitHub Container Registry
+  build-and-push:
+    name: Build and push image
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Resolve commit
+        id: ref
+        run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ inputs.image_tag }}
+            ${{ env.IMAGE_NAME }}:sha-${{ steps.ref.outputs.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Summary
+        run: |
+          echo "### Image pushed" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ env.IMAGE_NAME }}:${{ inputs.image_tag }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ env.IMAGE_NAME }}:sha-${{ steps.ref.outputs.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          echo "Source ref: ${{ inputs.ref }}" >> "$GITHUB_STEP_SUMMARY"
