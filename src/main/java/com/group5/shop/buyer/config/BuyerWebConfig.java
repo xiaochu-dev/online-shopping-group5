@@ -27,11 +27,13 @@ public class BuyerWebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(buyerLoginInterceptor)
-                // 买家中心 + 我的订单（/my/** 由周到在 portal 模块实现）
-                .addPathPatterns("/buyer/me", "/my", "/my/**")
-                // 登录、注册、退出、静态资源必须放行，否则会形成跳转死循环
+                // 买家中心 + 密码设置 + 我的订单（/my/** 由周到在 portal 模块实现）
+                .addPathPatterns("/buyer/me", "/buyer/me/**", "/my", "/my/**")
+                // 登录、手机号验证码登录、注册、退出、静态资源必须放行，否则会形成跳转死循环
                 .excludePathPatterns(
                         "/buyer/login",
+                        "/buyer/login/phone",
+                        "/buyer/login/phone/code",
                         "/buyer/register",
                         "/buyer/logout",
                         "/css/**",

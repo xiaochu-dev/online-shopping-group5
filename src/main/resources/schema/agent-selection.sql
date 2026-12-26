@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS agent_cart (
     buyer_id TEXT,
     buyer_name TEXT,
     buyer_email TEXT,
+    buyer_phone TEXT,
     expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_agent_cart_expiry ON agent_cart(expires_at);

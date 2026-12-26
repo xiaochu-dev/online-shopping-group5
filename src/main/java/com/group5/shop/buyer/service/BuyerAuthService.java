@@ -11,8 +11,12 @@ import com.group5.shop.common.exception.ErrorCode;
 import com.group5.shop.common.util.TimeUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.security.SecureRandom;
+import java.util.List;
 
 /**
  * 买家账号服务（T2-02 / T2-03 / T2-04，挑战需求 A.2.1 + A.2.3）。
@@ -46,10 +50,17 @@ public class BuyerAuthService {
 
     private final BuyerMapper buyerMapper;
     private final PasswordHasher passwordHasher;
+    private final BuyerPhoneCodeService phoneCodeService;
+    private final SecureRandom random = new SecureRandom();
 
-    public BuyerAuthService(BuyerMapper buyerMapper, PasswordHasher passwordHasher) {
+    public record PhoneLoginResult(Buyer buyer, boolean newlyCreated, boolean suggestPasswordSetup) {}
+
+    public BuyerAuthService(BuyerMapper buyerMapper,
+                            PasswordHasher passwordHasher,
+                            BuyerPhoneCodeService phoneCodeService) {
         this.buyerMapper = buyerMapper;
         this.passwordHasher = passwordHasher;
+        this.phoneCodeService = phoneCodeService;
     }
 
     /**
@@ -130,6 +141,92 @@ public class BuyerAuthService {
         }
         log.info("客户登录成功，用户名={}", name);
         return buyer;
+    }
+
+    /**
+     * 手机号 + 验证码登录（Agent+ 补充澄清 Web 端配套改造）。
+     *
+     * <p>账号定位规则与智能体隐形注册保持一致：优先匹配用户名等于手机号的账号，
+     * 其次按 {@code phone} 列取最早注册的账号；若均不存在，则自动建号（用户名 = 手机号，
+     * 随机初始密码）并引导首次登录设置密码。</p>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public PhoneLoginResult loginByPhone(String rawPhone, String code) {
+        String phone = phoneCodeService.normalizePhone(rawPhone);
+        phoneCodeService.verifyAndConsume(phone, code);
+
+        Buyer exact = buyerMapper.selectByUsername(phone);
+        if (exact != null) {
+            log.info("客户手机号验证码登录成功（命中隐形/同号账号），buyerId={}", exact.getId());
+            return new PhoneLoginResult(exact, false, true);
+        }
+
+        List<Buyer> byPhone = buyerMapper.selectList(Wrappers.<Buyer>lambdaQuery()
+                .eq(Buyer::getPhone, phone)
+                .orderByAsc(Buyer::getId));
+        if (!byPhone.isEmpty()) {
+            Buyer existing = byPhone.get(0);
+            log.info("客户手机号验证码登录成功（命中已有绑定手机账号），buyerId={}", existing.getId());
+            return new PhoneLoginResult(existing, false, false);
+        }
+
+        Buyer created = createPhoneBuyer(phone);
+        log.info("客户手机号首次登录自动建号成功，buyerId={}", created.getId());
+        return new PhoneLoginResult(created, true, true);
+    }
+
+    /**
+     * 设置或重置买家登录密码（用于智能体隐形注册或手机号首次登录后设置密码）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void setPassword(Long buyerId, String newPassword) {
+        Buyer buyer = findById(buyerId);
+        if (buyer == null) {
+            throw new BusinessException(ErrorCode.ACCOUNT_NOT_FOUND);
+        }
+        if (newPassword == null || newPassword.length() < MIN_PASSWORD_LENGTH) {
+            throw new BusinessException(ErrorCode.PASSWORD_TOO_SHORT);
+        }
+        String salt = passwordHasher.newSalt();
+        String hash = passwordHasher.hash(newPassword, salt);
+        buyerMapper.update(null, Wrappers.<Buyer>lambdaUpdate()
+                .eq(Buyer::getId, buyerId)
+                .set(Buyer::getSalt, salt)
+                .set(Buyer::getPasswordHash, hash));
+        log.info("客户密码设置/重置成功，buyerId={}", buyerId);
+    }
+
+    private Buyer createPhoneBuyer(String phone) {
+        String password = randomHexPassword();
+        String salt = passwordHasher.newSalt();
+        Buyer buyer = new Buyer();
+        buyer.setUsername(phone);
+        buyer.setSalt(salt);
+        buyer.setPasswordHash(passwordHasher.hash(password, salt));
+        buyer.setPhone(phone);
+        buyer.setDefaultPlace(null);
+        buyer.setCreatedAt(TimeUtils.nowMillis());
+        try {
+            buyerMapper.insert(buyer);
+            return buyer;
+        } catch (DataIntegrityViolationException ex) {
+            Buyer winner = buyerMapper.selectByUsername(phone);
+            if (winner != null) {
+                return winner;
+            }
+            throw ex;
+        }
+    }
+
+    private String randomHexPassword() {
+        byte[] bytes = new byte[16];
+        random.nextBytes(bytes);
+        StringBuilder hex = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+            hex.append(Character.forDigit(b & 0xF, 16));
+        }
+        return hex.toString();
     }
 
     /**

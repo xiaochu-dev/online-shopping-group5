@@ -14,9 +14,11 @@ class SelectionUnitTest {
 
     @Test void buyerFieldsAreWhitelistedAndTyped() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
-        assertThat(CartService.buyer(mapper.readTree("{\"id\":\"abc\",\"extra\":123}")))
-                .isEqualTo(new CartService.Buyer("abc", null, null));
+        assertThat(CartService.buyer(mapper.readTree("{\"id\":\"abc\",\"phone\":\"13800001111\",\"extra\":123}")))
+                .isEqualTo(new CartService.Buyer("abc", null, null, "13800001111"));
         assertThatThrownBy(() -> CartService.buyer(mapper.readTree("{\"id\":123}")))
+                .isInstanceOf(SelectionError.class);
+        assertThatThrownBy(() -> CartService.buyer(mapper.readTree("{\"phone\":13800001111}")))
                 .isInstanceOf(SelectionError.class);
     }
 }

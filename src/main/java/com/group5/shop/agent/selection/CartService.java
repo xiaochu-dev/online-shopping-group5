@@ -21,7 +21,7 @@ import java.util.*;
 @Transactional
 public class CartService {
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Buyer(String id, String name, String email) {}
+    record Buyer(String id, String name, String email, String phone) {}
     record Item(String id, String name, @JsonProperty("unit_amount") long price) {}
     record Amount(String type, long amount) {}
     record Line(String id, Item item, int quantity, List<Amount> totals) {}
@@ -42,6 +42,10 @@ public class CartService {
         if (!key.isBlank()) {
             new ResourceDatabasePopulator(new ClassPathResource("schema/agent-selection.sql"))
                     .execute(Objects.requireNonNull(db.getDataSource()));
+            List<String> cols = db.queryForList("SELECT name FROM pragma_table_info('agent_cart')", String.class);
+            if (!cols.contains("buyer_phone")) {
+                db.execute("ALTER TABLE agent_cart ADD COLUMN buyer_phone TEXT");
+            }
         }
     }
 
@@ -51,8 +55,8 @@ public class CartService {
         Instant now = Instant.now();
         Header head = new Header("cart_" + UUID.randomUUID(), buyer, now.plus(1, ChronoUnit.DAYS).toEpochMilli());
         db.update("DELETE FROM agent_cart WHERE expires_at <= ?", now.toEpochMilli());
-        db.update("INSERT INTO agent_cart(id,buyer_id,buyer_name,buyer_email,expires_at) VALUES(?,?,?,?,?)",
-                head.id(), buyer.id(), buyer.name(), buyer.email(), head.expiry());
+        db.update("INSERT INTO agent_cart(id,buyer_id,buyer_name,buyer_email,buyer_phone,expires_at) VALUES(?,?,?,?,?,?)",
+                head.id(), buyer.id(), buyer.name(), buyer.email(), buyer.phone(), head.expiry());
         return save(head, lines);
     }
 
@@ -82,10 +86,11 @@ public class CartService {
 
     private Header active(String id) {
         return db.query("""
-                SELECT buyer_id,buyer_name,buyer_email,expires_at FROM agent_cart
+                SELECT buyer_id,buyer_name,buyer_email,buyer_phone,expires_at FROM agent_cart
                 WHERE id=? AND expires_at>?
-                """, (rs, i) -> new Header(id, new Buyer(rs.getString(1), rs.getString(2), rs.getString(3)),
-                rs.getLong(4)), id, System.currentTimeMillis()).stream().findFirst()
+                """, (rs, i) -> new Header(id,
+                new Buyer(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)),
+                rs.getLong(5)), id, System.currentTimeMillis()).stream().findFirst()
                 .orElseThrow(() -> new SelectionError(404, "CART_NOT_FOUND", "购物车不存在、已过期或已取消", "id"));
     }
 
@@ -102,9 +107,9 @@ public class CartService {
     }
 
     static Buyer buyer(JsonNode node) {
-        if (node.isMissingNode() || node.isNull()) return new Buyer(null, null, null);
+        if (node.isMissingNode() || node.isNull()) return new Buyer(null, null, null, null);
         if (!node.isObject()) throw SelectionError.invalid("$.buyer", "买家信息必须是对象");
-        return new Buyer(field(node, "id"), field(node, "name"), field(node, "email"));
+        return new Buyer(field(node, "id"), field(node, "name"), field(node, "email"), field(node, "phone"));
     }
 
     private static String field(JsonNode node, String name) {

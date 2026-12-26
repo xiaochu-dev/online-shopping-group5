@@ -3,18 +3,24 @@ package com.group5.shop.buyer.controller;
 import com.group5.shop.buyer.context.BuyerContext;
 import com.group5.shop.buyer.domain.Buyer;
 import com.group5.shop.buyer.service.BuyerAuthService;
+import com.group5.shop.buyer.service.BuyerPhoneCodeService;
 import com.group5.shop.buyer.session.BuyerSessionCookie;
 import com.group5.shop.common.exception.BusinessException;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 /**
  * 买家账号控制器（T2-02 / T2-03，挑战需求 A.2.1）。
@@ -43,13 +49,16 @@ public class BuyerAuthController {
     private static final String DEFAULT_REDIRECT = "/buyer/me";
 
     private final BuyerAuthService buyerAuthService;
+    private final BuyerPhoneCodeService phoneCodeService;
     private final BuyerSessionCookie sessionCookie;
     private final BuyerContext buyerContext;
 
     public BuyerAuthController(BuyerAuthService buyerAuthService,
+                               BuyerPhoneCodeService phoneCodeService,
                                BuyerSessionCookie sessionCookie,
                                BuyerContext buyerContext) {
         this.buyerAuthService = buyerAuthService;
+        this.phoneCodeService = phoneCodeService;
         this.sessionCookie = sessionCookie;
         this.buyerContext = buyerContext;
     }
@@ -91,12 +100,14 @@ public class BuyerAuthController {
     @GetMapping("/buyer/login")
     public String loginPage(@RequestParam(value = "redirect", required = false) String redirect,
                             @RequestParam(value = "msg", required = false) String msg,
+                            @RequestParam(value = "tab", required = false) String tab,
                             Model model) {
         if (buyerContext.current() != null) {
             return "redirect:" + safeRedirect(redirect);
         }
         model.addAttribute("redirect", safeRedirect(redirect));
         model.addAttribute("msg", msg);
+        model.addAttribute("activeTab", "phone".equals(tab) ? "phone" : "password");
         return "buyer/login";
     }
 
@@ -121,6 +132,76 @@ public class BuyerAuthController {
             model.addAttribute("error", e.getMessage());
             model.addAttribute("username", username);
             model.addAttribute("redirect", target);
+            model.addAttribute("activeTab", "password");
+            return "buyer/login";
+        }
+    }
+
+    /** 获取手机登录验证码（AJAX 返回 JSON，表单降级回显登录页） */
+    @PostMapping(value = "/buyer/login/phone/code", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> sendPhoneCodeJson(
+            @RequestParam(value = "phone", required = false) String phone) {
+        try {
+            var issued = phoneCodeService.issue(phone);
+            return ResponseEntity.ok(Map.of(
+                    "ok", true,
+                    "phone", issued.phone(),
+                    "code", issued.code(),
+                    "expiresInSeconds", issued.expiresInSeconds(),
+                    "message", "验证码已生成（演示环境验证码：" + issued.code() + "，5 分钟内有效）"));
+        } catch (BusinessException e) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "ok", false,
+                    "message", e.getMessage()));
+        }
+    }
+
+    /** 无 JS 表单降级：发送验证码后回到手机号登录面板 */
+    @PostMapping(value = "/buyer/login/phone/code", produces = MediaType.TEXT_HTML_VALUE)
+    public String sendPhoneCodeForm(@RequestParam(value = "phone", required = false) String phone,
+                                    @RequestParam(value = "redirect", required = false) String redirect,
+                                    Model model) {
+        String target = safeRedirect(redirect);
+        model.addAttribute("redirect", target);
+        model.addAttribute("phone", phone);
+        model.addAttribute("activeTab", "phone");
+        try {
+            var issued = phoneCodeService.issue(phone);
+            model.addAttribute("demoCode", issued.code());
+            model.addAttribute("msg", "验证码已生成（演示环境验证码：" + issued.code() + "，5 分钟内有效）");
+        } catch (BusinessException e) {
+            model.addAttribute("error", e.getMessage());
+        }
+        return "buyer/login";
+    }
+
+    /** 提交手机号 + 验证码登录（未注册自动建号，兼容智能体隐形注册账号） */
+    @PostMapping("/buyer/login/phone")
+    public String doPhoneLogin(@RequestParam(value = "phone", required = false) String phone,
+                               @RequestParam(value = "code", required = false) String code,
+                               @RequestParam(value = "redirect", required = false) String redirect,
+                               HttpServletResponse response,
+                               Model model) {
+        String target = safeRedirect(redirect);
+        try {
+            var result = buyerAuthService.loginByPhone(phone, code);
+            response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie.issue(result.buyer().getId()).toString());
+            if (!DEFAULT_REDIRECT.equals(target)) {
+                return "redirect:" + target;
+            }
+            if (result.newlyCreated()) {
+                return "redirect:/buyer/me?setupPassword=1&msg=" + encode("已为你自动创建账号，建议先设置登录密码");
+            }
+            if (result.suggestPasswordSetup()) {
+                return "redirect:/buyer/me?setupPassword=1&msg=" + encode("登录成功，如需使用账号密码登录可在下方设置密码");
+            }
+            return "redirect:" + target;
+        } catch (BusinessException e) {
+            model.addAttribute("error", e.getMessage());
+            model.addAttribute("phone", phone);
+            model.addAttribute("redirect", target);
+            model.addAttribute("activeTab", "phone");
             return "buyer/login";
         }
     }
@@ -138,14 +219,39 @@ public class BuyerAuthController {
 
     /** 买家中心：登录后展示自己的账号信息 */
     @GetMapping("/buyer/me")
-    public String me(Model model) {
+    public String me(@RequestParam(value = "msg", required = false) String msg,
+                     @RequestParam(value = "error", required = false) String error,
+                     @RequestParam(value = "setupPassword", required = false) String setupPassword,
+                     Model model) {
         Buyer buyer = buyerContext.current();
         if (buyer == null) {
             // 拦截器已兜住，这里再判一次，防止拦截器配置被改坏后越权展示
             return "redirect:/buyer/login?redirect=%2Fbuyer%2Fme";
         }
         model.addAttribute("buyer", buyer);
+        model.addAttribute("msg", msg);
+        model.addAttribute("error", error);
+        model.addAttribute("setupPassword", "1".equals(setupPassword));
         return "buyer/me";
+    }
+
+    /** 买家设置/重置登录密码（支持智能体隐形注册或手机号首次登录后设密） */
+    @PostMapping("/buyer/me/password")
+    public String setPassword(@RequestParam(value = "newPassword", required = false) String newPassword,
+                              @RequestParam(value = "confirmPassword", required = false) String confirmPassword) {
+        Buyer buyer = buyerContext.current();
+        if (buyer == null) {
+            return "redirect:/buyer/login?redirect=%2Fbuyer%2Fme";
+        }
+        if (newPassword == null || !newPassword.equals(confirmPassword)) {
+            return "redirect:/buyer/me?setupPassword=1&error=" + encode("两次输入的新密码不一致");
+        }
+        try {
+            buyerAuthService.setPassword(buyer.getId(), newPassword);
+            return "redirect:/buyer/me?msg=" + encode("登录密码已更新，后续可用用户名（或手机号）加密码登录");
+        } catch (BusinessException e) {
+            return "redirect:/buyer/me?setupPassword=1&error=" + encode(e.getMessage());
+        }
     }
 
     // ------------------------------------------------------------------
