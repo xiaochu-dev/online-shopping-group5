@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- 买家中心 —— 账号与客户模块：胡成溯（组长）T2-03 -->
+<!-- 买家中心 —— 账号与客户模块：胡成溯（组长）T2-03；Agent+ 补充澄清密码设置入口 -->
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head('我的账号')}"></head>
 <body>
@@ -15,6 +15,9 @@
 </div>
 
 <div class="container">
+
+    <div class="banner banner-ok" th:if="${msg}" th:text="${msg}">操作成功</div>
+    <div class="banner banner-error" th:if="${error}" th:text="${error}">操作失败</div>
 
     <div class="card">
         <h2>我的账号</h2>
@@ -43,10 +46,33 @@
         </p>
     </div>
 
+    <div class="card" id="password-setup">
+        <h2>设置 / 重置登录密码</h2>
+        <p class="muted" th:if="${setupPassword}">
+            你当前通过手机号验证码或智能体自动建号登录，设置不少于 8 位的登录密码后，后续可直接用账号密码登录。
+        </p>
+        <p class="muted" th:unless="${setupPassword}">
+            如需更新登录密码，可在此设置新密码（不少于 8 位）。
+        </p>
+        <form method="post" th:action="@{/buyer/me/password}" style="max-width:420px;margin-top:12px;">
+            <div class="form-row">
+                <label for="newPassword">新密码</label>
+                <input type="password" id="newPassword" name="newPassword" minlength="8" required
+                       placeholder="至少 8 位字符">
+            </div>
+            <div class="form-row">
+                <label for="confirmPassword">确认新密码</label>
+                <input type="password" id="confirmPassword" name="confirmPassword" minlength="8" required
+                       placeholder="再次输入新密码">
+            </div>
+            <button type="submit" class="btn btn-primary">保存密码</button>
+        </form>
+    </div>
+
     <div class="card">
         <h2>接下来可以做什么</h2>
         <p>浏览商品</p>
-        <p class="muted">下单入口在商品详情页；「我的订单」只显示已有结果（成功 / 失败）的订单，排队中与交易中的订单不在此列出。</p>
+        <p class="muted">可前往商品门户继续选购，或在「我的订单」查看待支付、配送中及已结束订单。</p>
         <p style="margin-top: 12px;">
             <a class="btn btn-primary" th:href="@{/}">去逛商品</a>
             <a class="btn" th:href="@{/my/orders}">我的订单</a>

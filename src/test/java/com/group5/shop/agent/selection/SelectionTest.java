@@ -30,7 +30,7 @@ class SelectionTest {
     static final String FEED = "/api/agent/feed";
     static final String BOTH = """
             {"line_items":[{"id":"502","quantity":1},{"id":"501","quantity":1}],
-             "buyer":{"email":"demo@example.org"}}
+             "buyer":{"id":"buyer-01","name":"顾客","email":"demo@example.org","phone":"13800001111"}}
             """;
     static final String TWO = """
             {"line_items":[{"id":"501","quantity":2,"unit_amount":1}],"totals":[{"amount":2}]}
@@ -132,6 +132,7 @@ class SelectionTest {
     @Test void replaceThenCancelWithNoCommerceSideEffects() throws Exception {
         var created = create();
         String path = "/carts/" + created.get("id").asText();
+        assertThat(created.at("/buyer/phone").asText()).isEqualTo("13800001111");
         assertThat(created.at("/totals/1/amount").asInt()).isEqualTo(15800);
         assertThat(Instant.parse(created.path("expires_at").asText())).isAfter(Instant.now());
         new ResourceDatabasePopulator(new ClassPathResource("schema/agent-selection.sql")).execute(db.getDataSource());
