@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -44,6 +45,11 @@ import java.util.Map;
  */
 @Controller
 public class BuyerAuthController {
+
+    @ModelAttribute("demoPhone")
+    public String demoPhone() {
+        return BuyerPhoneCodeService.DEMO_PHONE;
+    }
 
     /** 登录后的默认落地页（买家中心） */
     private static final String DEFAULT_REDIRECT = "/buyer/me";

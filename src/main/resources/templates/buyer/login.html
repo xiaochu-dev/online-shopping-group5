@@ -44,9 +44,8 @@
         <input type="hidden" name="redirect" th:value="${redirect}">
 
         <div class="form-row">
-            <label for="phone">手机号</label>
-            <input type="text" id="phone" name="phone" autocomplete="tel"
-                   placeholder="请输入下单或注册手机号" required th:value="${phone}">
+            <label for="phone">专用测试号码</label>
+            <input type="text" id="phone" name="phone" autocomplete="off" readonly th:value="${demoPhone}">
         </div>
         <div class="form-row">
             <label for="code">验证码</label>
@@ -57,7 +56,7 @@
             </div>
         </div>
         <p class="muted" style="margin:-4px 0 12px;font-size:13px;">
-            智能体对话下单已自动关联手机号；未注册手机号验证后将自动建号并登录。
+            仅限课程演示，验证码在本页生成，不发送短信。此为共享测试账号，请勿填写真实地址、联系方式或常用密码。其他买家请使用密码登录。
         </p>
 
         <button type="submit" class="btn btn-primary btn-block">验证码登录</button>

@@ -1,5 +1,7 @@
 # 第 6 次迭代 · 胡成溯验收记录
 
+> **2026 年 12 月 29 日更新**　以下保留 12 月 16 日的记录。后续[课程验收页](https://github.com/sebestp/coursewise/wiki/第5组-·-成果验收)已确认四项接口登记。当前版本、手机号演示范围和 261 项回归结果见[最终交付记录](../../docs/agent/iter6-v1.1.md)。
+
 2026-12-16，Windows 本机。小组集成起点 [c52e3b9](https://github.com/xiaochu-dev/online-shopping-group5/commit/c52e3b98fcdef0226f110647a1d2af6ba363c7bc)。本次实现覆盖平台接入和商品问答。真实模型问答见「实际问答与外部验收」；老师平台登记另行核对。
 
 ## 从规格到测试

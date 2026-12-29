@@ -47,6 +47,8 @@ class BuyerPhoneLoginTest {
 
     @DynamicPropertySource
     static void useIsolatedDatabase(DynamicPropertyRegistry registry) {
+        // 仅在这个独立测试库中开放原有三个模拟号码。
+        registry.add("shop.demo-login-phones", () -> "13811112222,13988887777,13755556666");
         registry.add("spring.datasource.url",
                 () -> "jdbc:sqlite:" + TEST_DB.toString().replace('\\', '/'));
     }

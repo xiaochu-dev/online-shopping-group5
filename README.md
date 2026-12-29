@@ -2,6 +2,10 @@
 
 ## 第 6 次迭代 · Agent+ 接入与商家问答
 
+**最终交付版 [iter6-v1.1](https://github.com/xiaochu-dev/online-shopping-group5/releases/tag/iter6-v1.1)** · [启动、演示与回归记录](docs/agent/iter6-v1.1.md)
+
+网页验证码只服务于共享演示账号，普通买家沿用账号密码。演示时请使用虚构资料。
+
 胡成溯负责 6-05、6-06 和集成回归。先读[验收规格](specs/iter6-agent-hcs/spec.md)、[设计](specs/iter6-agent-hcs/plan.md)和[任务清单](specs/iter6-agent-hcs/tasks.md)。[演示说明](docs/agent/胡成溯-接入与演示.md)列出离线检查和真实问答的不同入口。
 
 在 Windows 的 JDK 17 环境中，运行 `.\mvnw.cmd clean verify` 构建和测试，再运行 `.\verify-agent.bat` 检查独立样例。使用原商城仍可运行 `.\run.bat`。下方迭代 2 文档保留为历史记录。

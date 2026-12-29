@@ -84,6 +84,9 @@ public class BuyerAuthService {
             throw new BusinessException(ErrorCode.PARAM_INVALID,
                     "用户名长度需在 " + USERNAME_MIN + "~" + USERNAME_MAX + " 个字符之间");
         }
+        if (phoneCodeService.isReserved(name) || phoneCodeService.isReserved(trim(phone))) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "该号码仅用于演示，请使用其他用户名和联系电话");
+        }
         if (buyerMapper.countByUsername(name) > 0) {
             // 注册场景可以明确告知「用户名已存在」：UI 上本来就允许试错，
             // 这与登录接口刻意模糊「账号不存在/密码错误」的策略不同
@@ -146,9 +149,7 @@ public class BuyerAuthService {
     /**
      * 手机号 + 验证码登录（Agent+ 补充澄清 Web 端配套改造）。
      *
-     * <p>账号定位规则与智能体隐形注册保持一致：优先匹配用户名等于手机号的账号，
-     * 其次按 {@code phone} 列取最早注册的账号；若均不存在，则自动建号（用户名 = 手机号，
-     * 随机初始密码）并引导首次登录设置密码。</p>
+     * <p>网页回显示范码只允许专用测试账号使用。手机号或用户名相同的其他账号不得被关联。</p>
      */
     @Transactional(rollbackFor = Exception.class)
     public PhoneLoginResult loginByPhone(String rawPhone, String code) {
@@ -156,23 +157,15 @@ public class BuyerAuthService {
         phoneCodeService.verifyAndConsume(phone, code);
 
         Buyer exact = buyerMapper.selectByUsername(phone);
-        if (exact != null) {
-            log.info("客户手机号验证码登录成功（命中隐形/同号账号），buyerId={}", exact.getId());
-            return new PhoneLoginResult(exact, false, true);
+        if (exact == null && buyerMapper.selectCount(Wrappers.<Buyer>lambdaQuery()
+                .eq(Buyer::getPhone, phone)) != 0) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "演示号码已被占用");
         }
-
-        List<Buyer> byPhone = buyerMapper.selectList(Wrappers.<Buyer>lambdaQuery()
-                .eq(Buyer::getPhone, phone)
-                .orderByAsc(Buyer::getId));
-        if (!byPhone.isEmpty()) {
-            Buyer existing = byPhone.get(0);
-            log.info("客户手机号验证码登录成功（命中已有绑定手机账号），buyerId={}", existing.getId());
-            return new PhoneLoginResult(existing, false, false);
+        Buyer buyer = exact == null ? createPhoneBuyer(phone) : exact;
+        if (!phone.equals(buyer.getUsername()) || !phone.equals(buyer.getPhone())) {
+            throw new BusinessException(ErrorCode.PARAM_INVALID, "演示号码与账号不符");
         }
-
-        Buyer created = createPhoneBuyer(phone);
-        log.info("客户手机号首次登录自动建号成功，buyerId={}", created.getId());
-        return new PhoneLoginResult(created, true, true);
+        return new PhoneLoginResult(buyer, exact == null, true);
     }
 
     /**

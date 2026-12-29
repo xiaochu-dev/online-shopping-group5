@@ -21,6 +21,7 @@
 
     <div class="card">
         <h2>我的账号</h2>
+        <p class="banner banner-error" th:if="${buyer.username == demoPhone}">这是共享演示账号，请勿填写真实个人资料或使用常用密码。</p>
         <table class="table">
             <tbody>
             <tr>
