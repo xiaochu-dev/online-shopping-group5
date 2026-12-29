@@ -75,7 +75,9 @@ public class BuyerAuthController {
 
     /** 注册页 */
     @GetMapping("/buyer/register")
-    public String registerPage(Model model) {
+    public String registerPage(@RequestParam(value = "redirect", required = false) String redirect,
+                               Model model) {
+        model.addAttribute("redirect", safeRedirect(redirect));
         return "buyer/register";
     }
 
@@ -86,13 +88,17 @@ public class BuyerAuthController {
                              @RequestParam(value = "confirmPassword", required = false) String confirmPassword,
                              @RequestParam(value = "phone", required = false) String phone,
                              @RequestParam(value = "defaultPlace", required = false) String defaultPlace,
+                             @RequestParam(value = "redirect", required = false) String redirect,
                              Model model) {
+        String target = safeRedirect(redirect);
+        model.addAttribute("redirect", target);
         if (password != null && !password.equals(confirmPassword)) {
             return backToRegister(model, username, phone, defaultPlace, "两次输入的密码不一致");
         }
         try {
             buyerAuthService.register(username, password, phone, defaultPlace);
-            return "redirect:/buyer/login?msg=" + encode("注册成功，请使用新账号登录");
+            String login = "redirect:/buyer/login?msg=" + encode("注册成功，请使用新账号登录");
+            return DEFAULT_REDIRECT.equals(target) ? login : login + "&redirect=" + encode(target);
         } catch (BusinessException e) {
             return backToRegister(model, username, phone, defaultPlace, e.getMessage());
         }
@@ -288,7 +294,10 @@ public class BuyerAuthController {
         if (!target.startsWith("/") || target.startsWith("//")) {
             return DEFAULT_REDIRECT;
         }
-        if (target.startsWith("/buyer/login") || target.startsWith("/buyer/register")) {
+        if (target.startsWith("/buyer/login") || target.startsWith("/buyer/register")
+                || target.startsWith("/login") || target.startsWith("/admin")
+                || target.startsWith("/logout") || target.startsWith("/buyer/logout")
+                || target.indexOf('\\') >= 0 || target.chars().anyMatch(Character::isISOControl)) {
             return DEFAULT_REDIRECT;
         }
         return target;

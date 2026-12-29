@@ -15,32 +15,39 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title th:text="${pageTitle} + ' · 在线购物系统'">在线购物系统</title>
     <link rel="stylesheet" th:href="@{/css/style.css}">
+    <link rel="stylesheet" th:href="@{/css/account.css(v='1.2')}">
+    <script defer th:src="@{/js/account.js(v='1.2')}"></script>
 </head>
 
 <body>
 
 <!-- ==================== 片段 2：买家顶栏 ==================== -->
-<div th:fragment="buyerTopbar(active)" class="topbar">
-    <span class="brand">在线购物系统 · 第 5 组</span>
-    <nav class="topnav">
+<header th:fragment="buyerTopbar(active)" class="store-bar">
+    <a class="store-brand" th:href="@{/}" aria-label="在线购物系统，返回商城">
+        <svg viewBox="0 0 30 32" fill="none" aria-hidden="true"><path d="M4 8.5h22L28 27c.2 1.7-1.3 3-3 3H5c-1.7 0-3.2-1.3-3-3z" fill="#8ecfff"/><path d="M9 11V8a6 6 0 0 1 12 0v3" stroke="#e7f6ff" stroke-width="2.5" stroke-linecap="round"/><path d="m10 19 3.6 3.5L21 15" stroke="#163f63" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        在线购物系统<span>第 5 组</span>
+    </a>
+    <nav class="store-links" id="store-links" aria-label="商城导航">
         <a th:href="@{/}" th:classappend="${active == 'list'} ? 'nav-active' : ''">全部商品</a>
         <a th:href="@{/my/orders}" th:classappend="${active == 'orders'} ? 'nav-active' : ''">我的订单</a>
-        <!-- 挑战需求 B.2.2：购物车入口。购物车本身是 cart 模块（胡成溯），
-             这里只挂一个链接，不改门户既有逻辑 -->
         <a th:href="@{/cart}" th:classappend="${active == 'cart'} ? 'nav-active' : ''">购物车</a>
         <a th:href="@{/my/favorites}" th:classappend="${active == 'favorites'} ? 'nav-active' : ''">我的收藏</a>
-        <!-- 挑战需求 C.2：收货地址与物流查询（shipping 模块，胡成溯）。
-             同样是挂一处链接，不改门户既有逻辑 -->
         <a th:href="@{/my/addresses}" th:classappend="${active == 'addresses'} ? 'nav-active' : ''">收货地址</a>
         <a th:href="@{/my/logistics}" th:classappend="${active == 'logistics'} ? 'nav-active' : ''">物流查询</a>
         <a th:href="@{/my/after-sales}" th:classappend="${active == 'after-sales'} ? 'nav-active' : ''">我的售后</a>
-        <!-- 未登录时不显示「我的订单」的登录态提示，登录入口由账号模块提供 -->
         <span class="muted" th:if="${buyerName}" th:text="'你好，' + ${buyerName}">你好</span>
         <a th:href="@{/buyer/me}" th:if="${buyerName}">我的账号</a>
         <a th:href="@{/buyer/logout}" th:if="${buyerName}" class="nav-logout">退出登录</a>
-        <a th:href="@{/admin}" th:classappend="${active == 'admin'} ? 'nav-active' : ''">卖家后台</a>
     </nav>
-</div>
+    <a th:unless="${buyerName}" class="store-entry"
+       th:with="destination=${active == 'detail' and product != null ? '/products/' + product.id : '/'}"
+       th:href="@{/buyer/login(redirect=${destination})}">
+        <span><svg th:replace="~{fragments/account-icons :: person}"></svg>登录/注册</span>
+    </a>
+    <button class="store-menu" type="button" hidden aria-controls="store-links" aria-expanded="false" aria-label="商城导航">
+        <svg class="account-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+    </button>
+</header>
 
 <!-- ==================== 片段 3：卖家后台顶栏（T2-18 使用） ==================== -->
 <div th:fragment="adminTopbar(active)" class="topbar">

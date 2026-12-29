@@ -2,7 +2,9 @@
 
 ## 第 6 次迭代 · Agent+ 接入与商家问答
 
-**最终交付版 [iter6-v1.1](https://github.com/xiaochu-dev/online-shopping-group5/releases/tag/iter6-v1.1)** · [启动、演示与回归记录](docs/agent/iter6-v1.1.md)
+**最终交付版 [iter6-v1.2](https://github.com/xiaochu-dev/online-shopping-group5/releases/tag/iter6-v1.2)** · [启动、演示与回归记录](docs/agent/iter6-v1.2.md)
+
+商城右上角的「登录/注册」默认打开买家登录。买家可注册，卖家切换到「卖家登录」后使用已有账号。
 
 网页验证码只服务于共享演示账号，普通买家沿用账号密码。演示时请使用虚构资料。
 

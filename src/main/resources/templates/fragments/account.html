@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org" th:fragment="page(mode)"
+      th:with="seller=${mode == 'seller'}, registering=${mode == 'register'}, usePhone=${mode == 'buyer' and activeTab == 'phone'}">
+<head th:replace="~{portal/fragments :: head(${seller ? '卖家后台登录' : (registering ? '买家注册' : '买家登录')})}"></head>
+<body class="account-page">
+<header th:replace="~{portal/fragments :: buyerTopbar('account')}"></header>
+<main class="account-main">
+    <div class="account-shell">
+        <aside class="account-art">
+            <div class="account-greeting">
+                <h2 th:text="${registering ? '欢迎加入' : (seller ? '卖家工作台' : '欢迎回来')}">欢迎回来</h2>
+                <p th:if="${registering}">创建买家账号，保存收货信息，随时查看订单。</p>
+                <p th:if="${seller}">使用已有卖家账号管理商品、订单与售后。</p>
+                <p th:if="${mode == 'buyer'}"
+                   th:text="${usePhone ? '使用专用测试号码体验买家登录。' : '登录后即可下单、付款和查看物流。'}"></p>
+            </div>
+            <img class="account-picture" th:src="@{/images/account-shopping.svg}" width="382" height="294" alt="">
+        </aside>
+        <section class="account-content" th:aria-label="${registering ? '买家注册' : (seller ? '卖家后台登录' : '买家登录')}">
+            <h1 th:if="${registering}" class="account-title">买家注册</h1>
+            <nav th:unless="${registering}" class="account-roles" aria-label="登录身份">
+                <a th:href="@{/buyer/login(redirect=${seller ? '/' : redirect})}"
+                   th:attr="aria-current=${seller ? null : 'page'}">
+                    <svg th:replace="~{fragments/account-icons :: person}"></svg>买家登录
+                </a>
+                <a th:href="@{/login}" th:attr="aria-current=${seller ? 'page' : null}">
+                    <svg class="account-icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M4 12v8h16v-8M5 4h14l3 6H2zM2 10a3.32 3.32 0 0 0 6.65 0 3.35 3.35 0 0 0 6.7 0A3.32 3.32 0 0 0 22 10M10 20v-4h4v4"/>
+                    </svg>卖家登录
+                </a>
+            </nav>
+            <div class="account-note account-error" role="alert" th:if="${error}" th:text="${error}"></div>
+            <div class="account-note account-success" role="status" th:if="${msg}" th:text="${msg}"></div>
+
+            <form th:unless="${registering}" th:hidden="${usePhone}" id="panel-password"
+                  method="post" th:action="${seller} ? @{/login} : @{/buyer/login}">
+                <input type="hidden" name="redirect" th:value="${redirect}">
+                <div class="account-field">
+                    <label for="username" th:text="${seller ? '卖家用户名' : '用户名'}">用户名</label>
+                    <div class="account-box">
+                        <svg th:replace="~{fragments/account-icons :: person}"></svg>
+                        <input type="text" id="username" name="username" required autocomplete="username"
+                               th:autofocus="${!usePhone}" th:value="${username}"
+                               th:placeholder="${seller ? '请输入卖家用户名' : '请输入买家用户名'}">
+                    </div>
+                </div>
+                <div class="account-field">
+                    <div class="account-labels">
+                        <label for="password">密码</label>
+                        <a th:unless="${seller}" th:href="@{/buyer/login(tab='phone',redirect=${redirect})}">验证码登录（演示）</a>
+                    </div>
+                    <div class="account-box">
+                        <svg class="account-icon" viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="4.5" y="10" width="15" height="11" rx="2.5"/>
+                            <path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14v3"/>
+                        </svg>
+                        <input type="password" id="password" name="password" required autocomplete="current-password"
+                               th:placeholder="${seller ? '请输入卖家密码' : '请输入密码'}">
+                    </div>
+                </div>
+                <button type="submit" class="account-primary" th:text="${seller ? '登录卖家后台' : '登录'}">登录</button>
+            </form>
+
+            <th:block th:if="${mode == 'buyer'}">
+                <form id="request-code" method="post" th:action="@{/buyer/login/phone/code}" hidden>
+                    <input type="hidden" name="phone" th:value="${demoPhone}">
+                    <input type="hidden" name="redirect" th:value="${redirect}">
+                </form>
+                <form id="panel-phone" method="post" th:action="@{/buyer/login/phone}" th:hidden="${!usePhone}">
+                    <input type="hidden" name="redirect" th:value="${redirect}">
+                    <div class="account-field">
+                        <div class="account-labels">
+                            <label for="phone">专用测试号码</label>
+                            <a th:href="@{/buyer/login(redirect=${redirect})}">使用密码登录</a>
+                        </div>
+                        <div class="account-box">
+                            <input type="tel" id="phone" name="phone" readonly autocomplete="off" th:value="${demoPhone}">
+                        </div>
+                    </div>
+                    <div class="account-field">
+                        <label for="code">验证码</label>
+                        <div class="account-code">
+                            <div class="account-box">
+                                <input type="text" id="code" name="code" inputmode="numeric" maxlength="6"
+                                       autocomplete="one-time-code" required pattern="[0-9]{6}" th:value="${demoCode}" placeholder="6 位验证码">
+                            </div>
+                            <button type="submit" id="btn-send-code" form="request-code">获取验证码</button>
+                        </div>
+                    </div>
+                    <p class="account-note">仅供课程演示，验证码在本页显示，不发短信。共享测试账号请勿填写真实资料或常用密码。</p>
+                    <button type="submit" class="account-primary">验证码登录</button>
+                </form>
+                <a class="account-secondary" th:href="@{/buyer/register(redirect=${redirect})}">注册买家账号</a>
+            </th:block>
+
+            <form th:if="${registering}" method="post" th:action="@{/buyer/register}">
+                <input type="hidden" name="redirect" th:value="${redirect}">
+                <div class="account-pair">
+                    <div class="account-field">
+                        <label for="username">用户名</label>
+                        <div class="account-box"><input id="username" name="username" type="text" autocomplete="username" autofocus
+                               required minlength="2" maxlength="20" th:value="${username}" placeholder="2–20 个字符"></div>
+                    </div>
+                    <div class="account-field">
+                        <label for="phone">联系电话</label>
+                        <div class="account-box"><input id="phone" name="phone" type="tel" autocomplete="tel"
+                               required maxlength="20" th:value="${phone}" placeholder="请输入联系电话"></div>
+                    </div>
+                </div>
+                <div class="account-pair">
+                    <div class="account-field">
+                        <label for="password">密码</label>
+                        <div class="account-box"><input id="password" name="password" type="password" autocomplete="new-password"
+                               required minlength="8" placeholder="至少 8 位"></div>
+                    </div>
+                    <div class="account-field">
+                        <label for="confirmPassword">确认密码</label>
+                        <div class="account-box"><input id="confirmPassword" name="confirmPassword" type="password"
+                               required autocomplete="new-password" minlength="8" placeholder="再次输入密码"></div>
+                    </div>
+                </div>
+                <div class="account-field">
+                    <label for="defaultPlace">默认交易地点 <span>（选填）</span></label>
+                    <div class="account-box"><input id="defaultPlace" name="defaultPlace" type="text"
+                           maxlength="100" th:value="${defaultPlace}" placeholder="下单时自动带出"></div>
+                </div>
+                <button class="account-primary" type="submit">注册</button>
+            </form>
+            <p th:if="${registering}" class="account-foot">已有买家账号？<a th:href="@{/buyer/login(redirect=${redirect})}">去登录</a></p>
+            <p th:unless="${registering}" class="account-foot"><a th:href="@{/}" class="account-return">← 返回商城</a></p>
+        </section>
+    </div>
+</main>
+</body>
+</html>
