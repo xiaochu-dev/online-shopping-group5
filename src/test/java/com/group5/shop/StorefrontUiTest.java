@@ -91,7 +91,7 @@ class StorefrontUiTest {
         assertThat(html)
                 .contains("store-bar--store", "sf-top", "sf-search", "sf-nav", "全部商品", "在售商品",
                         "class=\"sf-card\"", "action=\"/cart/add\"", "/css/storefront.css?v=1.0",
-                        "/js/storefront.js?v=1.0", "默认排序", "价格从低到高", "价格从高到低")
+                        "/js/storefront.js?v=1.1", "默认排序", "价格从低到高", "价格从高到低")
                 .contains("顶栏商品1", "顶栏商品12")
                 .doesNotContain("下架不应出现", "冻结不应出现", "找商品", "sf-card-media-ghost");
     }

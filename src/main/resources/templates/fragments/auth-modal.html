@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<!--
+  居中登录/注册弹窗（独立顶层，位于页面 body 直接子节点）。
+  默认 hidden；由 auth-modal.js 在商城页面点击「登录/注册」「卖家登录」「登录后购买」
+  或游客收藏/加购时打开。无脚本时弹窗不显示，入口仍回退到独立卡片页面。
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<svg th:fragment="icons" class="auth-sprite" width="0" height="0" aria-hidden="true" focusable="false"
+     xmlns="http://www.w3.org/2000/svg">
+    <defs>
+        <symbol id="auth-ic-bag" viewBox="0 0 24 24"><path d="M4.6 8h14.8l1.3 12a1.35 1.35 0 0 1-1.34 1.5H4.65A1.35 1.35 0 0 1 3.3 20L4.6 8ZM8.3 8V5.8a3.7 3.7 0 1 1 7.4 0V8"/><path d="m8.6 14.1 2.3 2.3 4.8-5"/></symbol>
+        <symbol id="auth-ic-buyer" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4.25"/><path d="M4 21a8 7.25 0 0 1 16 0"/></symbol>
+        <symbol id="auth-ic-seller" viewBox="0 0 24 24"><path d="M4 11v9.4a.6.6 0 0 0 .6.6h14.8a.6.6 0 0 0 .6-.6V11M4.5 3.5h15L22 9a3.34 3.34 0 0 1-6.67 0 3.33 3.33 0 0 1-6.66 0A3.34 3.34 0 0 1 2 9ZM9.5 21v-6.5h5V21M8.66 9l1-5.5m5.67 5.5-1-5.5"/></symbol>
+        <symbol id="auth-ic-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11.5" rx="2.6"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3m-4.5 4.3v3"/></symbol>
+        <symbol id="auth-ic-eye" viewBox="0 0 24 24"><path d="M2 12s3.2-7 10-7 10 7 10 7-3.2 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3.2"/></symbol>
+        <symbol id="auth-ic-eye-off" viewBox="0 0 24 24"><path d="M2.8 2.8l18.4 18.4M9.3 5.4Q11 5 12 5c6.8 0 10 7 10 7s-.9 2-2.9 3.9M5.1 7.6C3.1 9.6 2 12 2 12s3.2 7 10 7a10.4 10.4 0 0 0 4.5-1M9.8 9.8a3.1 3.1 0 0 0 4.4 4.4"/></symbol>
+        <symbol id="auth-ic-phone" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="2.8"/><path d="M10 5h4m-3 14h2"/></symbol>
+        <symbol id="auth-ic-shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5ZM8.5 11.5l2.5 2.4 4.7-5"/></symbol>
+        <symbol id="auth-ic-pin" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+        <symbol id="auth-ic-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    </defs>
+</svg>
+
+<div class="auth-layer" id="auth-modal" th:fragment="modal" hidden>
+    <svg th:replace="~{fragments/auth-modal :: icons}"></svg>
+    <section class="auth-panel" id="auth-panel" role="dialog" aria-modal="true"
+             aria-labelledby="auth-title" aria-describedby="auth-state"
+             data-view="buyer" tabindex="-1">
+        <button type="button" class="auth-dismiss" data-auth-action="dismiss" aria-label="关闭弹窗">
+            <svg aria-hidden="true"><use href="#auth-ic-close"></use></svg>
+        </button>
+        <header class="auth-identity">
+            <span class="auth-bag" aria-hidden="true"><svg><use href="#auth-ic-bag"></use></svg></span>
+            <h2 id="auth-title">第5组商城</h2>
+        </header>
+        <span id="auth-state" class="auth-visuallyhidden" aria-live="polite">买家登录</span>
+
+        <div class="auth-roles" id="auth-roles" role="group" aria-label="选择登录身份">
+            <button type="button" data-auth-go="buyer" aria-pressed="true" aria-controls="m-buyer-password-form">
+                <svg aria-hidden="true"><use href="#auth-ic-buyer"></use></svg>买家登录
+            </button>
+            <button type="button" data-auth-go="seller" aria-pressed="false" aria-controls="m-seller-password-form">
+                <svg aria-hidden="true"><use href="#auth-ic-seller"></use></svg>卖家登录
+            </button>
+        </div>
+
+        <form th:replace="~{fragments/auth-forms :: passwordForm('m-buyer', '', 'buyer', true, true)}"></form>
+        <form th:replace="~{fragments/auth-forms :: passwordForm('m-seller', '', 'seller', true, true)}"></form>
+        <form th:replace="~{fragments/auth-forms :: phoneForm('m-phone', '', ${demoPhone}, true, true, true)}"></form>
+        <form th:replace="~{fragments/auth-forms :: registerForm('m-register', '', true, true)}"></form>
+
+        <p id="auth-feedback" class="auth-feedback" role="status" aria-live="polite" hidden></p>
+
+        <footer class="auth-switch" id="auth-invite">还没有账号？<button type="button" class="auth-link" data-auth-go="register">注册买家账号</button></footer>
+        <footer class="auth-switch" id="auth-return" hidden>已有买家账号？<button type="button" class="auth-link" data-auth-go="buyer">返回登录</button></footer>
+    </section>
+</div>
+
+</body>
+</html>

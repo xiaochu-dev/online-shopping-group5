@@ -6,14 +6,20 @@ import com.group5.shop.auth.domain.Seller;
 import com.group5.shop.common.exception.BusinessException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * 账号控制器（T2-05）：登录、退出、修改密码。
@@ -43,6 +49,9 @@ public class AuthController {
 
     /** 登录成功后的默认落地页 */
     private static final String DEFAULT_REDIRECT = "/admin";
+
+    /** 弹窗异步请求的显式标记请求头；普通表单与无脚本访问继续走原 HTML 流程 */
+    private static final String MODAL_HEADER = "X-Auth-Modal=1";
 
     private final AuthService authService;
 
@@ -81,15 +90,7 @@ public class AuthController {
         String target = safeRedirect(redirect);
         try {
             Seller seller = authService.login(username, password);
-
-            // 防「会话固定攻击」：登录前后换一个全新的 SessionId，
-            // 这样攻击者事先塞给你的 SessionId 在登录后就失效了
-            HttpSession session = request.getSession(true);
-            request.changeSessionId();
-            session.setAttribute(SessionKeys.LOGIN_SELLER, seller.getUsername());
-            session.setAttribute(SessionKeys.LOGIN_SELLER_ID, seller.getId());
-            session.setMaxInactiveInterval(SESSION_TTL_SECONDS);
-
+            establishSellerSession(request, seller);
             return "redirect:" + target;
         } catch (BusinessException e) {
             model.addAttribute("error", e.getMessage());
@@ -97,6 +98,44 @@ public class AuthController {
             model.addAttribute("redirect", target);
             return "auth/login";
         }
+    }
+
+    /**
+     * 弹窗卖家登录：与普通登录共用账号校验、会话 ID 轮换和会话属性，
+     * 仅以 JSON 返回明确的成功标志与安全目标；失败保持卖家视角，不返回买家入口信息。
+     */
+    @PostMapping(value = "/login", headers = MODAL_HEADER, produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> doLoginModal(
+            @RequestParam(value = "username", required = false) String username,
+            @RequestParam(value = "password", required = false) String password,
+            @RequestParam(value = "redirect", required = false) String redirect,
+            HttpServletRequest request) {
+        String target = safeRedirect(redirect);
+        Map<String, Object> body = new LinkedHashMap<>();
+        try {
+            Seller seller = authService.login(username, password);
+            establishSellerSession(request, seller);
+            body.put("ok", true);
+            body.put("message", "登录成功");
+            body.put("username", seller.getUsername());
+            body.put("redirect", target);
+        } catch (BusinessException e) {
+            body.put("ok", false);
+            body.put("message", e.getMessage());
+        }
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(body);
+    }
+
+    /** 防会话固定：登录前后换新 SessionId，并写入卖家会话标记。 */
+    private void establishSellerSession(HttpServletRequest request, Seller seller) {
+        HttpSession session = request.getSession(true);
+        request.changeSessionId();
+        session.setAttribute(SessionKeys.LOGIN_SELLER, seller.getUsername());
+        session.setAttribute(SessionKeys.LOGIN_SELLER_ID, seller.getId());
+        session.setMaxInactiveInterval(SESSION_TTL_SECONDS);
     }
 
     /** 退出登录（迭代 2 补充的便利功能，见 README「与需求的差异说明」） */
@@ -170,8 +209,12 @@ public class AuthController {
         if (!target.startsWith("/") || target.startsWith("//")) {
             return DEFAULT_REDIRECT;
         }
-        // 不要绕回登录页自身，否则登录成功后原地打转
-        if (target.startsWith("/login")) {
+        // 卖家登录只允许回后台路径，不能把买家的商品/商城地址当成卖家后台目标
+        if (!(target.equals("/admin") || target.startsWith("/admin/") || target.startsWith("/admin?"))) {
+            return DEFAULT_REDIRECT;
+        }
+        if (target.indexOf('\\') >= 0 || target.chars().anyMatch(Character::isISOControl)
+                || target.contains("/../") || target.endsWith("/..") || target.contains("/./")) {
             return DEFAULT_REDIRECT;
         }
         return target;

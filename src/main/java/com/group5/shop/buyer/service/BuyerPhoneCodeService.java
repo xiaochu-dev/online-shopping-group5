@@ -42,6 +42,14 @@ public class BuyerPhoneCodeService {
         return phone != null && demoPhones.contains(phone);
     }
 
+    /** 页面展示的专用测试号码：优先原有默认号码，配置替换时取排序后的第一个。 */
+    public String preferredDemoPhone() {
+        if (demoPhones.contains(DEMO_PHONE)) {
+            return DEMO_PHONE;
+        }
+        return demoPhones.stream().sorted().findFirst().orElse(DEMO_PHONE);
+    }
+
     private final SecureRandom random = new SecureRandom();
     private final ConcurrentHashMap<String, Entry> store = new ConcurrentHashMap<>();
 

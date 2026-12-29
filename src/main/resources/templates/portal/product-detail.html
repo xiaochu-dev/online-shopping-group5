@@ -4,6 +4,7 @@
 <head th:replace="~{portal/fragments :: head(${product.name})}"></head>
 <body>
 <header th:replace="~{portal/fragments :: buyerTopbar('detail')}"></header>
+<div th:replace="~{fragments/auth-modal :: modal}"></div>
 
 <main class="container sf-detail-page">
     <p class="sf-back"><a th:href="@{/}">← 返回全部商品</a></p>

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<!--
+  账号表单公共片段：弹窗与登录/注册直达卡片共用，字段 name、POST 路径与参数保持不变。
+  prefix 用于避免同一页面出现重复 id；modal 决定“验证码/注册/密码切换”使用按钮（弹窗）
+  还是普通链接/表单（无脚本直达页）。
+-->
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<form th:fragment="passwordForm(prefix, redirect, role, modal, hidden)" class="auth-form"
+      method="post" th:action="${role == 'seller'} ? @{/login} : @{/buyer/login}"
+      th:id="${prefix} + '-password-form'"
+      th:attr="data-auth-form=${role == 'seller' ? 'seller-login' : 'buyer-login'}"
+      th:hidden="${hidden}" autocomplete="off" novalidate>
+    <input type="hidden" name="redirect" th:value="${redirect}">
+
+    <div class="auth-group">
+        <label class="auth-label" th:for="${prefix} + '-username'"
+               th:text="${role == 'seller' ? '卖家用户名' : '用户名'}">用户名</label>
+        <div class="auth-field">
+            <svg class="auth-icon" aria-hidden="true">
+                <use th:href="${role == 'seller' ? '#auth-ic-seller' : '#auth-ic-buyer'}"></use>
+            </svg>
+            <input type="text" th:id="${prefix} + '-username'" name="username" data-auth-field="username"
+                   required autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64"
+                   th:value="${username}" th:placeholder="${role == 'seller' ? '请输入卖家用户名' : '请输入买家用户名'}">
+        </div>
+        <span class="auth-validation" th:id="${prefix} + '-username-error'" hidden></span>
+    </div>
+
+    <div class="auth-group">
+        <div class="auth-between">
+            <label class="auth-label" th:for="${prefix} + '-password'">密码</label>
+            <th:block th:if="${role == 'buyer'}">
+                <button th:if="${modal}" type="button" class="auth-link auth-phone-link" data-auth-go="phone">
+                    <svg aria-hidden="true"><use href="#auth-ic-phone"></use></svg>验证码登录
+                </button>
+                <a th:unless="${modal}" class="auth-link auth-phone-link"
+                   th:href="@{/buyer/login(tab='phone', redirect=${redirect})}">验证码登录（演示）</a>
+            </th:block>
+        </div>
+        <div class="auth-field">
+            <svg class="auth-icon" aria-hidden="true"><use href="#auth-ic-lock"></use></svg>
+            <input type="password" th:id="${prefix} + '-password'" name="password" data-auth-field="password"
+                   required autocomplete="current-password" maxlength="128" placeholder="请输入密码">
+            <button type="button" class="auth-eye" data-auth-toggle-password
+                    aria-label="显示密码" aria-pressed="false">
+                <svg aria-hidden="true"><use href="#auth-ic-eye-off"></use></svg>
+            </button>
+        </div>
+        <span class="auth-validation" th:id="${prefix} + '-password-error'" hidden></span>
+    </div>
+
+    <button type="submit" class="auth-primary"
+            th:text="${role == 'seller' ? '登录卖家后台' : '登录'}">登录</button>
+</form>
+
+<form th:fragment="phoneForm(prefix, redirect, demoPhone, masked, modal, hidden)" class="auth-form"
+      method="post" th:action="@{/buyer/login/phone}" th:id="${prefix} + '-phone-form'"
+      data-auth-form="phone-login" th:attr="data-code-action=@{/buyer/login/phone/code}"
+      th:hidden="${hidden}" autocomplete="off" novalidate>
+    <input type="hidden" name="redirect" th:value="${redirect}">
+
+    <div class="auth-group">
+        <label class="auth-label" th:for="${prefix} + '-phone-display'">专用测试号码</label>
+        <div class="auth-field auth-readonly">
+            <svg class="auth-icon" aria-hidden="true"><use href="#auth-ic-phone"></use></svg>
+            <th:block th:if="${masked}">
+                <input type="text" th:id="${prefix} + '-phone-display'"
+                       th:value="${#strings.substring(demoPhone, 0, 3) + ' **** ' + #strings.substring(demoPhone, #strings.length(demoPhone) - 4)}"
+                       readonly autocomplete="off" aria-label="专用测试号码">
+                <input type="hidden" name="phone" th:value="${demoPhone}">
+            </th:block>
+            <input th:unless="${masked}" type="text" th:id="${prefix} + '-phone-display'" name="phone"
+                   th:value="${demoPhone}" readonly autocomplete="off">
+        </div>
+    </div>
+
+    <div class="auth-group">
+        <div class="auth-between">
+            <label class="auth-label" th:for="${prefix} + '-code'">验证码</label>
+            <button th:if="${modal}" type="button" class="auth-link auth-phone-link" data-auth-go="buyer">
+                <svg aria-hidden="true"><use href="#auth-ic-lock"></use></svg>密码登录
+            </button>
+            <a th:unless="${modal}" class="auth-link auth-phone-link"
+               th:href="@{/buyer/login(redirect=${redirect})}">使用密码登录</a>
+        </div>
+        <div class="auth-field">
+            <svg class="auth-icon" aria-hidden="true"><use href="#auth-ic-shield"></use></svg>
+            <input type="text" th:id="${prefix} + '-code'" name="code" data-auth-field="code"
+                   inputmode="numeric" maxlength="6" autocomplete="one-time-code" required placeholder="6 位验证码">
+            <button th:if="${modal}" type="button" class="auth-link auth-get-code" data-auth-send-code>获取验证码</button>
+            <button th:unless="${modal}" type="submit" class="auth-link auth-get-code" form="request-code">获取验证码</button>
+        </div>
+        <span class="auth-validation" th:id="${prefix} + '-code-error'" hidden></span>
+    </div>
+
+    <p class="auth-footnote">仅供课程演示，验证码在本页显示，不发短信。共享测试账号请勿填写真实资料或常用密码。</p>
+    <button type="submit" class="auth-primary">登录</button>
+</form>
+
+<form th:fragment="registerForm(prefix, redirect, modal, hidden)" class="auth-form auth-form--register"
+      method="post" th:action="@{/buyer/register}" th:id="${prefix} + '-register-form'"
+      data-auth-form="register" th:hidden="${hidden}" autocomplete="off" novalidate>
+    <input type="hidden" name="redirect" th:value="${redirect}">
+
+    <div class="auth-group">
+        <label class="auth-label" th:for="${prefix} + '-reg-username'">用户名</label>
+        <div class="auth-field">
+            <svg class="auth-icon" aria-hidden="true"><use href="#auth-ic-buyer"></use></svg>
+            <input type="text" th:id="${prefix} + '-reg-username'" name="username" data-auth-field="username"
+                   autocomplete="username" autocapitalize="none" spellcheck="false" required
+                   minlength="2" maxlength="20" th:value="${username}" placeholder="2 至 20 个字符">
+        </div>
+        <span class="auth-validation" th:id="${prefix} + '-reg-username-error'" hidden></span>
+    </div>
+
+    <div class="auth-group">
+        <label class="auth-label" th:for="${prefix} + '-reg-phone'">联系电话</label>
+        <div class="auth-field">
+            <svg class="auth-icon" aria-hidden="true"><use href="#auth-ic-phone"></use></svg>
+            <input type="tel" th:id="${prefix} + '-reg-phone'" name="phone" data-auth-field="phone"
+                   autocomplete="tel" required maxlength="20" th:value="${phone}" placeholder="请输入联系电话">
+        </div>
+        <span class="auth-validation" th:id="${prefix} + '-reg-phone-error'" hidden></span>
+    </div>
+
+    <div class="auth-group">
+        <label class="auth-label" th:for="${prefix} + '-reg-password'">密码</label>
+        <div class="auth-field">
+            <svg class="auth-icon" aria-hidden="true"><use href="#auth-ic-lock"></use></svg>
+            <input type="password" th:id="${prefix} + '-reg-password'" name="password" data-auth-field="password"
+                   autocomplete="new-password" required minlength="8" maxlength="128" placeholder="至少 8 个字符">
+            <button type="button" class="auth-eye" data-auth-toggle-password
+                    aria-label="显示密码" aria-pressed="false">
+                <svg aria-hidden="true"><use href="#auth-ic-eye-off"></use></svg>
+            </button>
+        </div>
+        <span class="auth-validation" th:id="${prefix} + '-reg-password-error'" hidden></span>
+    </div>
+
+    <div class="auth-group">
+        <label class="auth-label" th:for="${prefix} + '-reg-confirm'">确认密码</label>
+        <div class="auth-field">
+            <svg class="auth-icon" aria-hidden="true"><use href="#auth-ic-shield"></use></svg>
+            <input type="password" th:id="${prefix} + '-reg-confirm'" name="confirmPassword"
+                   data-auth-field="confirmPassword" autocomplete="new-password" required minlength="8"
+                   maxlength="128" placeholder="请再次输入密码">
+            <button type="button" class="auth-eye" data-auth-toggle-password
+                    aria-label="显示确认密码" aria-pressed="false">
+                <svg aria-hidden="true"><use href="#auth-ic-eye-off"></use></svg>
+            </button>
+        </div>
+        <span class="auth-validation" th:id="${prefix} + '-reg-confirm-error'" hidden></span>
+    </div>
+
+    <div class="auth-group">
+        <label class="auth-label" th:for="${prefix} + '-reg-place'">默认交易地点 <span>（选填）</span></label>
+        <div class="auth-field">
+            <svg class="auth-icon" aria-hidden="true"><use href="#auth-ic-pin"></use></svg>
+            <input type="text" th:id="${prefix} + '-reg-place'" name="defaultPlace" data-auth-field="defaultPlace"
+                   autocomplete="off" maxlength="100" th:value="${defaultPlace}" placeholder="下单时自动填入">
+        </div>
+        <span class="auth-validation" th:id="${prefix} + '-reg-place-error'" hidden></span>
+    </div>
+
+    <button type="submit" class="auth-primary">注册买家账号</button>
+</form>
+
+</body>
+</html>

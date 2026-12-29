@@ -37,8 +37,14 @@ class AccountEntryTest {
     void guestsEnterFromTheShop() throws Exception {
         String html = mvc.perform(get("/")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
-        assertThat(html).contains("登录/注册", "class=\"store-entry\"", "/buyer/login?redirect=", "/css/account.css")
+        int modalAt = html.indexOf("id=\"auth-modal\"");
+        // 弹窗为独立顶层且默认隐藏；其内部预渲染的卖家面板不参与顶栏直接展示。
+        assertThat(modalAt).isPositive();
+        assertThat(html.substring(0, modalAt))
+                .contains("登录/注册", "class=\"store-entry\"", "/buyer/login?redirect=", "/css/account.css")
                 .doesNotContain("卖家后台");
+        assertThat(html).contains("id=\"auth-modal\" hidden", "role=\"dialog\"", "aria-modal=\"true\"",
+                "data-auth-form=\"buyer-login\"", "data-auth-form=\"seller-login\"");
     }
 
     @Test

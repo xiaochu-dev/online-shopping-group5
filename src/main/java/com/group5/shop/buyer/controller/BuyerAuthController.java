@@ -13,7 +13,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -21,6 +20,7 @@ import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -46,13 +46,11 @@ import java.util.Map;
 @Controller
 public class BuyerAuthController {
 
-    @ModelAttribute("demoPhone")
-    public String demoPhone() {
-        return BuyerPhoneCodeService.DEMO_PHONE;
-    }
-
     /** 登录后的默认落地页（买家中心） */
     private static final String DEFAULT_REDIRECT = "/buyer/me";
+
+    /** 弹窗异步请求的显式标记请求头；普通表单与无脚本访问不携带，保持原 HTML 行为 */
+    private static final String MODAL_HEADER = "X-Auth-Modal=1";
 
     private final BuyerAuthService buyerAuthService;
     private final BuyerPhoneCodeService phoneCodeService;
@@ -104,6 +102,37 @@ public class BuyerAuthController {
         }
     }
 
+    /** 弹窗注册：原校验与服务不变，只返回明确的 JSON 结果，不自动登录、不签发 cookie。 */
+    @PostMapping(value = "/buyer/register", headers = MODAL_HEADER, produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> doRegisterModal(
+            @RequestParam(value = "username", required = false) String username,
+            @RequestParam(value = "password", required = false) String password,
+            @RequestParam(value = "confirmPassword", required = false) String confirmPassword,
+            @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "defaultPlace", required = false) String defaultPlace,
+            @RequestParam(value = "redirect", required = false) String redirect) {
+        String target = safeRedirect(redirect);
+        Map<String, Object> body = new LinkedHashMap<>();
+        if (password != null && !password.equals(confirmPassword)) {
+            body.put("ok", false);
+            body.put("message", "两次输入的密码不一致");
+            return modalJson(body);
+        }
+        try {
+            Buyer buyer = buyerAuthService.register(username, password, phone, defaultPlace);
+            body.put("ok", true);
+            body.put("message", "注册成功，请使用新账号登录");
+            body.put("username", buyer.getUsername());
+            body.put("redirect", target);
+            return modalJson(body);
+        } catch (BusinessException e) {
+            body.put("ok", false);
+            body.put("message", e.getMessage());
+            return modalJson(body);
+        }
+    }
+
     // ------------------------------------------------------------------
     // 登录 / 退出
     // ------------------------------------------------------------------
@@ -147,6 +176,30 @@ public class BuyerAuthController {
             model.addAttribute("activeTab", "password");
             return "buyer/login";
         }
+    }
+
+    /** 弹窗买家登录：校验与会话签发复用原逻辑，成功后返回安全回跳目标；失败保持买家视角。 */
+    @PostMapping(value = "/buyer/login", headers = MODAL_HEADER, produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> doLoginModal(
+            @RequestParam(value = "username", required = false) String username,
+            @RequestParam(value = "password", required = false) String password,
+            @RequestParam(value = "redirect", required = false) String redirect,
+            HttpServletResponse response) {
+        String target = safeRedirect(redirect);
+        Map<String, Object> body = new LinkedHashMap<>();
+        try {
+            Buyer buyer = buyerAuthService.login(username, password);
+            response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie.issue(buyer.getId()).toString());
+            body.put("ok", true);
+            body.put("message", "登录成功");
+            body.put("username", buyer.getUsername());
+            body.put("redirect", target);
+        } catch (BusinessException e) {
+            body.put("ok", false);
+            body.put("message", e.getMessage());
+        }
+        return modalJson(body);
     }
 
     /** 获取手机登录验证码（AJAX 返回 JSON，表单降级回显登录页） */
@@ -199,16 +252,7 @@ public class BuyerAuthController {
         try {
             var result = buyerAuthService.loginByPhone(phone, code);
             response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie.issue(result.buyer().getId()).toString());
-            if (!DEFAULT_REDIRECT.equals(target)) {
-                return "redirect:" + target;
-            }
-            if (result.newlyCreated()) {
-                return "redirect:/buyer/me?setupPassword=1&msg=" + encode("已为你自动创建账号，建议先设置登录密码");
-            }
-            if (result.suggestPasswordSetup()) {
-                return "redirect:/buyer/me?setupPassword=1&msg=" + encode("登录成功，如需使用账号密码登录可在下方设置密码");
-            }
-            return "redirect:" + target;
+            return "redirect:" + phoneLoginDestination(target, result);
         } catch (BusinessException e) {
             model.addAttribute("error", e.getMessage());
             model.addAttribute("phone", phone);
@@ -216,6 +260,53 @@ public class BuyerAuthController {
             model.addAttribute("activeTab", "phone");
             return "buyer/login";
         }
+    }
+
+    /** 弹窗验证码登录：复用一次性验证码校验与自动建号逻辑，返回安全目标与 cookie。 */
+    @PostMapping(value = "/buyer/login/phone", headers = MODAL_HEADER, produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> doPhoneLoginModal(
+            @RequestParam(value = "phone", required = false) String phone,
+            @RequestParam(value = "code", required = false) String code,
+            @RequestParam(value = "redirect", required = false) String redirect,
+            HttpServletResponse response) {
+        String target = safeRedirect(redirect);
+        Map<String, Object> body = new LinkedHashMap<>();
+        try {
+            var result = buyerAuthService.loginByPhone(phone, code);
+            response.addHeader(HttpHeaders.SET_COOKIE, sessionCookie.issue(result.buyer().getId()).toString());
+            body.put("ok", true);
+            body.put("message", result.newlyCreated()
+                    ? "登录成功，已为你自动创建账号，建议到「我的账号」设置登录密码"
+                    : "登录成功");
+            body.put("username", result.buyer().getUsername());
+            body.put("redirect", phoneLoginDestination(target, result));
+        } catch (BusinessException e) {
+            body.put("ok", false);
+            body.put("message", e.getMessage());
+        }
+        return modalJson(body);
+    }
+
+    /** 手机号验证码登录的落地地址：站内明确目标优先，默认目标按是否新建/需设密提示带参数。 */
+    private String phoneLoginDestination(String target, BuyerAuthService.PhoneLoginResult result) {
+        if (!DEFAULT_REDIRECT.equals(target)) {
+            return target;
+        }
+        if (result.newlyCreated()) {
+            return "/buyer/me?setupPassword=1&msg=" + encode("已为你自动创建账号，建议先设置登录密码");
+        }
+        if (result.suggestPasswordSetup()) {
+            return "/buyer/me?setupPassword=1&msg=" + encode("登录成功，如需使用账号密码登录可在下方设置密码");
+        }
+        return target;
+    }
+
+    /** 弹窗 JSON 统一不缓存，避免中间层保存账号响应。 */
+    private ResponseEntity<Map<String, Object>> modalJson(Map<String, Object> body) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(body);
     }
 
     /** 退出登录：清 cookie 后去登录页 */

@@ -7,6 +7,7 @@
 </th:block>
 <th:block th:unless="${sellerView}">
     <div th:replace="~{portal/fragments :: buyerTopbar('after-sales')}"></div>
+<div th:replace="~{fragments/auth-modal :: modal}"></div>
 </th:block>
 <main class="container">
     <a th:href="@{${basePath}}" th:text="${sellerView ? '返回售后管理' : '返回我的售后'}"></a>

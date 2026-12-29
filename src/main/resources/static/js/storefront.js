@@ -2,26 +2,30 @@
 (() => {
     const bar = document.querySelector('.store-bar--store');
     if (bar) {
-        const toggle = bar.querySelector('.sf-menu-toggle');
-        if (toggle) {
-            toggle.addEventListener('click', () => {
-                const open = bar.classList.toggle('menu-open');
-                toggle.setAttribute('aria-expanded', String(open));
-            });
-            bar.addEventListener('keydown', event => {
-                if (event.key === 'Escape' && bar.classList.contains('menu-open')) {
-                    bar.classList.remove('menu-open');
+        // 用事件委托：登录成功后顶栏账号区会按服务端新页面局部替换，按钮节点会更新。
+        bar.addEventListener('click', event => {
+            const toggle = event.target.closest('.sf-menu-toggle');
+            if (!toggle || !bar.contains(toggle)) return;
+            const open = bar.classList.toggle('menu-open');
+            toggle.setAttribute('aria-expanded', String(open));
+        });
+        bar.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && bar.classList.contains('menu-open')) {
+                bar.classList.remove('menu-open');
+                const toggle = bar.querySelector('.sf-menu-toggle');
+                if (toggle) {
                     toggle.setAttribute('aria-expanded', 'false');
                     toggle.focus();
                 }
-            });
-            document.addEventListener('click', event => {
-                if (!bar.contains(event.target) && bar.classList.contains('menu-open')) {
-                    bar.classList.remove('menu-open');
-                    toggle.setAttribute('aria-expanded', 'false');
-                }
-            });
-        }
+            }
+        });
+        document.addEventListener('click', event => {
+            if (!bar.contains(event.target) && bar.classList.contains('menu-open')) {
+                bar.classList.remove('menu-open');
+                const toggle = bar.querySelector('.sf-menu-toggle');
+                if (toggle) toggle.setAttribute('aria-expanded', 'false');
+            }
+        });
     }
 
     const cartPicks = Array.from(document.querySelectorAll('.sf-cart-pick'));
