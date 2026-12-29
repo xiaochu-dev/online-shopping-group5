@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -107,7 +108,7 @@ class AuthModalTest {
                     assertThat(ids.add(element.id())).as("重复 id: " + element.id()).isTrue();
                 }
             }
-            assertThat(html).contains("/css/auth-modal.css?v=1.0", "/js/auth-modal.js?v=1.0",
+            assertThat(html).contains("/css/auth-modal.css?v=1.1", "/js/auth-modal.js?v=1.1",
                     "/js/storefront.js?v=1.1");
         }
     }
@@ -365,6 +366,18 @@ class AuthModalTest {
                 .andExpect(status().isOk()).andReturn();
         assertThat(result.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
         assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).doesNotContain(PASSWORD);
+    }
+
+    @Test
+    void hiddenTopLayerIsHiddenByExplicitRuleNotOverriddenByItsOwnDisplay() throws Exception {
+        // 回归：.auth-layer 自身写了 display:grid，会盖过浏览器默认 [hidden]{display:none}，
+        // 导致页面加载即常驻显示一个空弹窗（内部表单仍 hidden）且关闭无效。
+        String css = new ClassPathResource("static/css/auth-modal.css")
+                .getContentAsString(StandardCharsets.UTF_8);
+        String compact = css.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("\\s+", " ");
+        assertThat(compact)
+                .as("关闭态必须由 .auth-layer[hidden] 规则显式压回 display:none !important")
+                .containsPattern("\\.auth-layer\\[hidden\\][^{]*\\{[^}]*display: ?none ?!important");
     }
 
     private JsonNode json(MvcResult result) throws Exception {

@@ -2,7 +2,7 @@
 
 ## 第 6 次迭代 · Agent+ 接入与商家问答
 
-**最终交付版 [iter6-v1.4](https://github.com/xiaochu-dev/online-shopping-group5/releases/tag/iter6-v1.4)** · [居中登录注册弹窗说明](docs/agent/iter6-v1.4.md) · [上一版顶栏直购](docs/agent/iter6-v1.3.md)
+**最终交付版 [iter6-v1.5](https://github.com/xiaochu-dev/online-shopping-group5/releases/tag/iter6-v1.5)** · [弹窗初次加载与关闭修复说明](docs/agent/iter6-v1.5.md) · [居中登录注册弹窗说明](docs/agent/iter6-v1.4.md) · [上一版顶栏直购](docs/agent/iter6-v1.3.md)
 
 商城首页采用方案二「顶栏直购」：第一行是品牌、搜索框和登录/注册，第二行是横向导航；下方按真实数据展示分类、排序和商品卡，支持直接收藏与加入购物车。商品详情、购物车、收藏、订单、支付、物流、地址、售后、个人中心及卖家管理页面沿用同一套暖白、绿色与圆角风格。
 

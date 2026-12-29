@@ -319,7 +319,8 @@
 
     function closeModal(options) {
         const restoreFocus = !options || options.restoreFocus !== false;
-        if (!state.open) return;
+        // 双重判定：即使状态与 DOM 意外不同步（如 hidden 属性已置位），点击关闭仍应把层收起
+        if (!state.open && modal.hidden) return;
         const trigger = state.trigger;
         state.version += 1;
         abortRequests();

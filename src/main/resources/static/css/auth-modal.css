@@ -37,6 +37,9 @@
 .auth-panel *::before,
 .auth-panel *::after { box-sizing: border-box; }
 
+/* 关键：.auth-layer 自身写了 display:grid，会覆盖浏览器默认的 [hidden]{display:none}，
+   必须显式声明 .auth-layer[hidden]，否则弹窗在页面加载时就会常驻显示（且内部表单仍隐藏）。 */
+.auth-layer[hidden],
 .auth-layer [hidden],
 .auth-panel [hidden] { display: none !important; }
 
