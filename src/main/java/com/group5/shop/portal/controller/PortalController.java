@@ -7,6 +7,7 @@ import com.group5.shop.common.exception.BusinessException;
 import com.group5.shop.portal.domain.ProductView;
 import com.group5.shop.portal.service.PortalService;
 import com.group5.shop.product.domain.Product;
+import com.group5.shop.product.favorite.FavoriteService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 
 /**
  * 买家门户控制器（T2-13 ~ T2-16）。
@@ -46,10 +48,13 @@ public class PortalController {
 
     private final PortalService portalService;
     private final BuyerContext buyerContext;
+    private final FavoriteService favoriteService;
 
-    public PortalController(PortalService portalService, BuyerContext buyerContext) {
+    public PortalController(PortalService portalService, BuyerContext buyerContext,
+                            FavoriteService favoriteService) {
         this.portalService = portalService;
         this.buyerContext = buyerContext;
+        this.favoriteService = favoriteService;
     }
 
     // ==================================================================
@@ -61,20 +66,29 @@ public class PortalController {
                               @RequestParam(value = "size", required = false) Integer size,
                               @RequestParam(value = "categoryId", required = false) Long categoryId,
                               @RequestParam(value = "keyword", required = false) String keyword,
+                              @RequestParam(value = "sort", required = false) String sort,
                               @RequestParam(value = "msg", required = false) String msg,
                               @RequestParam(value = "error", required = false) String error,
                               Model model) {
+        String activeSort = PortalService.normalizeSort(sort);
         PageResult<Product> pageResult =
-                portalService.listOnSaleProducts(page, size, categoryId, keyword);
+                portalService.listOnSaleProducts(page, size, categoryId, keyword, activeSort);
+        var tree = portalService.categoryTree();
+        Buyer buyer = buyerContext.current();
+        Set<Long> favoriteIds = buyer == null ? Set.of() : favoriteService.favoriteIds(buyer.getId());
 
         model.addAttribute("pageResult", pageResult);
-        model.addAttribute("categoryTree", portalService.categoryTree());
+        model.addAttribute("categoryTree", tree);
         model.addAttribute("categoryNames", portalService.categoryNames());
         model.addAttribute("categoryId", categoryId);
         model.addAttribute("keyword", keyword == null ? "" : keyword);
+        model.addAttribute("sort", activeSort);
+        model.addAttribute("onSaleCount", portalService.countOnSaleProducts());
+        model.addAttribute("categoryCount", tree.size());
+        model.addAttribute("favoriteIds", favoriteIds);
         model.addAttribute("msg", msg);
         model.addAttribute("error", error);
-        model.addAttribute("buyerName", currentBuyerName());
+        model.addAttribute("buyerName", buyer == null ? null : buyer.getUsername());
         return "portal/product-list";
     }
 

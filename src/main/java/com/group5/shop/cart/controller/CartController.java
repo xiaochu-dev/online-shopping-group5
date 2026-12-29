@@ -72,17 +72,18 @@ public class CartController {
      */
     @PostMapping("/add")
     public String add(@RequestParam("productId") Long productId,
-                      @RequestParam(value = "quantity", required = false) Integer quantity) {
+                      @RequestParam(value = "quantity", required = false) Integer quantity,
+                      @RequestParam(value = "redirect", required = false) String redirect) {
         Buyer buyer = buyerContext.current();
         if (buyer == null) {
-            return redirectToLogin("/products/" + productId);
+            return redirectToLogin(returnTarget(redirect, "/products/" + productId));
         }
+        String back = returnTarget(redirect, "/products/" + productId);
         try {
             Cart row = cartService.add(buyer.getId(), productId, quantity);
-            return "redirect:/products/" + productId
-                    + "?msg=" + encode("已加入购物车，当前共 " + row.getQuantity() + " 件");
+            return "redirect:" + withQuery(back, "msg", "已加入购物车，当前共 " + row.getQuantity() + " 件");
         } catch (BusinessException e) {
-            return "redirect:/products/" + productId + "?error=" + encode(e.getMessage());
+            return "redirect:" + withQuery(back, "error", e.getMessage());
         }
     }
 
@@ -164,6 +165,26 @@ public class CartController {
     // ==================================================================
     // 内部工具
     // ==================================================================
+
+    /** 仅接受本站站内路径；首页商品卡携带 redirect 时加购后回到原筛选页。 */
+    private String returnTarget(String redirect, String fallback) {
+        if (redirect == null || redirect.isBlank()) {
+            return fallback;
+        }
+        String target = redirect.trim();
+        if (!target.startsWith("/") || target.startsWith("//") || target.indexOf('\\') >= 0
+                || target.chars().anyMatch(Character::isISOControl)
+                || target.startsWith("/buyer/login") || target.startsWith("/buyer/register")
+                || target.startsWith("/login") || target.startsWith("/admin")
+                || target.startsWith("/logout") || target.startsWith("/buyer/logout")) {
+            return fallback;
+        }
+        return target;
+    }
+
+    private String withQuery(String path, String key, String value) {
+        return path + (path.contains("?") ? "&" : "?") + key + "=" + encode(value);
+    }
 
     /** 未登录：跳买家登录页，并把原地址带回去 */
     private String redirectToLogin(String target) {

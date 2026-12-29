@@ -1,5 +1,6 @@
 package com.group5.shop.portal.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.group5.shop.buyer.domain.Buyer;
@@ -58,6 +59,11 @@ public class PortalService {
     /** 每页上限，与 MyBatis-Plus 分页插件的 maxLimit 一致 */
     private static final int MAX_PAGE_SIZE = 100;
 
+    /** 商品列表排序：只接受白名单表达式，禁止把页面输入直接拼进 SQL */
+    public static final String SORT_DEFAULT = "default";
+    public static final String SORT_PRICE_ASC = "price_asc";
+    public static final String SORT_PRICE_DESC = "price_desc";
+
     private final ProductMapper productMapper;
     private final IntentMapper intentMapper;
     private final CategoryPort categoryPort;
@@ -91,6 +97,15 @@ public class PortalService {
      */
     public PageResult<Product> listOnSaleProducts(Integer pageNo, Integer pageSize,
                                                   Long categoryId, String keyword) {
+        return listOnSaleProducts(pageNo, pageSize, categoryId, keyword, null);
+    }
+
+    /**
+     * 买家商品列表（带白名单排序）。排序在数据库查询中完成，先对完整筛选结果排序再由分页插件取当前页；
+     * 同价商品按发布时间、id 倒序，保证跨页顺序稳定。
+     */
+    public PageResult<Product> listOnSaleProducts(Integer pageNo, Integer pageSize,
+                                                  Long categoryId, String keyword, String sort) {
         int page = normalizePage(pageNo);
         int size = normalizeSize(pageSize);
         String kw = StringUtils.hasText(keyword) ? keyword.trim() : null;
@@ -106,19 +121,47 @@ public class PortalService {
             categoryIds = node.selfAndDescendantIds();
         }
 
-        Page<Product> raw = productMapper.selectPage(new Page<>(page, size),
-                Wrappers.<Product>lambdaQuery()
-                        .eq(Product::getStatus, ProductStatus.ON_SALE)
-                        .in(categoryIds != null, Product::getCategoryId, categoryIds)
-                        // 关键词同时匹配名称与描述：SQL 为 (name LIKE %kw% OR description LIKE %kw%)
-                        .and(kw != null, w -> w
-                                .like(Product::getName, kw)
-                                .or().like(Product::getDescription, kw))
-                        // 发布时间倒序；id 倒序兜底，保证同毫秒发布的商品顺序稳定
-                        .orderByDesc(Product::getPublishedAt)
-                        .orderByDesc(Product::getId));
+        String mode = normalizeSort(sort);
+        LambdaQueryWrapper<Product> query = Wrappers.<Product>lambdaQuery()
+                .eq(Product::getStatus, ProductStatus.ON_SALE)
+                .in(categoryIds != null, Product::getCategoryId, categoryIds)
+                // 关键词同时匹配名称与描述：SQL 为 (name LIKE %kw% OR description LIKE %kw%)
+                .and(kw != null, w -> w
+                        .like(Product::getName, kw)
+                        .or().like(Product::getDescription, kw));
+        if (SORT_PRICE_ASC.equals(mode)) {
+            query.orderByAsc(Product::getPriceCents);
+            query.orderByDesc(Product::getPublishedAt);
+            query.orderByDesc(Product::getId);
+        } else if (SORT_PRICE_DESC.equals(mode)) {
+            query.orderByDesc(Product::getPriceCents);
+            query.orderByDesc(Product::getPublishedAt);
+            query.orderByDesc(Product::getId);
+        } else {
+            // 旧默认排序：发布时间倒序；id 倒序兜底，保证同毫秒发布的商品顺序稳定
+            query.orderByDesc(Product::getPublishedAt);
+            query.orderByDesc(Product::getId);
+        }
 
+        Page<Product> raw = productMapper.selectPage(new Page<>(page, size), query);
         return PageResult.of(raw);
+    }
+
+    /** 将排序参数归一为固定白名单值；未知值回落到旧默认排序。 */
+    public static String normalizeSort(String sort) {
+        if (SORT_PRICE_ASC.equals(sort)) {
+            return SORT_PRICE_ASC;
+        }
+        if (SORT_PRICE_DESC.equals(sort)) {
+            return SORT_PRICE_DESC;
+        }
+        return SORT_DEFAULT;
+    }
+
+    /** 全站当前在售商品数（首页概览用，不受搜索与分类条件影响）。 */
+    public long countOnSaleProducts() {
+        return productMapper.selectCount(Wrappers.<Product>lambdaQuery()
+                .eq(Product::getStatus, ProductStatus.ON_SALE));
     }
 
     /** 启用中的两级分类树，供下拉框按 {@code <optgroup>} 渲染 */

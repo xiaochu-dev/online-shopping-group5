@@ -6,7 +6,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class FavoriteService implements FavoritePort {
@@ -32,6 +34,13 @@ public class FavoriteService implements FavoritePort {
                     """, buyerId, createdAt, productId);
         }
         return added;
+    }
+
+    /** 一次查询当前买家的全部收藏商品 id，供首页商品卡批量回显收藏状态。 */
+    public Set<Long> favoriteIds(long buyerId) {
+        return new HashSet<>(jdbc.queryForList(
+                "SELECT product_id FROM favorite WHERE buyer_id = ?",
+                Long.class, buyerId));
     }
 
     public boolean remove(long buyerId, long productId) {

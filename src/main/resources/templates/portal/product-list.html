@@ -1,107 +1,156 @@
 <!DOCTYPE html>
-<!-- 买家商品列表 —— 买家门户：周到（T2-13 两级筛选 / T2-14 搜索） -->
+<!-- 买家商品列表 · 方案二「顶栏直购」；保留真实筛选、搜索、收藏/加购接口与登录回跳 -->
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{portal/fragments :: head('全部商品')}"></head>
 <body>
-<div th:replace="~{portal/fragments :: buyerTopbar('list')}"></div>
+<header th:replace="~{portal/fragments :: buyerTopbar('list')}"></header>
 
-<div class="container">
-
-    <!-- 操作反馈：与全项目约定一致（?msg=成功 / ?error=失败） -->
+<main class="container sf-home">
     <div class="banner banner-ok" th:if="${msg}" th:text="${msg}"></div>
     <div class="banner banner-error" th:if="${error}" th:text="${error}"></div>
 
-    <!-- ==================== 搜索与两级分类筛选（T2-13 / T2-14） ==================== -->
-    <div class="card">
-        <h2>找商品</h2>
-        <form method="get" th:action="@{/}">
-            <div class="form-row">
-                <label for="keyword">关键词</label>
-                <input type="text" id="keyword" name="keyword" th:value="${keyword}"
-                       placeholder="输入商品名称或描述中的字，如「键盘」「1080P」">
-            </div>
-            <div class="form-row">
-                <label for="categoryId">分类</label>
-                <!--
-                  两级分类下拉：一级用 optgroup 分组，组内第一项是「一级（全部）」。
-                  选一级 = 连带筛出它下面所有二级分类的商品；选二级 = 只筛该二级。
-                  若分类树尚未升级为两级（product 模块 T2-08 未合入），
-                  列表接口会退化成单级，这里自动渲染成普通 option。
-                -->
-                <select id="categoryId" name="categoryId">
-                    <option value="">全部分类</option>
+    <div class="sf-home-head">
+        <div>
+            <h1>全部商品</h1>
+            <p class="sf-home-sub">
+                在售商品 <strong th:text="${onSaleCount}">0</strong> 件
+                <span class="sf-dot" aria-hidden="true">·</span>
+                分类 <strong th:text="${categoryCount}">0</strong> 个
+            </p>
+        </div>
+    </div>
+
+    <section class="sf-filter-row" aria-label="商品筛选与排序">
+        <nav class="sf-pills" aria-label="商品分类">
+            <a class="sf-pill" th:classappend="${categoryId == null} ? 'is-active' : ''"
+               th:attr="aria-current=${categoryId == null ? 'page' : null}"
+               th:href="@{/(keyword=${keyword}, sort=${sort}, size=${pageResult.size})}">全部</a>
+            <a class="sf-pill" th:each="top : ${categoryTree}"
+               th:classappend="${categoryId != null and categoryId == top.id} ? 'is-active' : ''"
+               th:attr="aria-current=${categoryId != null and categoryId == top.id ? 'page' : null}"
+               th:href="@{/(categoryId=${top.id}, keyword=${keyword}, sort=${sort}, size=${pageResult.size})}"
+               th:text="${top.name}">分类</a>
+        </nav>
+
+        <div class="sf-filter-tools">
+            <form class="sf-select-form" method="get" th:action="@{/}">
+                <input type="hidden" name="keyword" th:value="${keyword}">
+                <input type="hidden" name="sort" th:value="${sort}">
+                <input type="hidden" name="size" th:value="${pageResult.size}">
+                <select name="categoryId" class="sf-select" aria-label="选择全部分类或子分类" data-auto-submit="true">
+                    <option value="">全部分类 / 子分类</option>
                     <th:block th:each="top : ${categoryTree}">
-                        <option th:if="${top.children.isEmpty()}"
-                                th:value="${top.id}"
-                                th:text="${top.name}"
+                        <option th:if="${top.children.isEmpty()}" th:value="${top.id}" th:text="${top.name}"
                                 th:selected="${categoryId != null and categoryId == top.id}">分类</option>
                         <optgroup th:unless="${top.children.isEmpty()}" th:label="${top.name}">
-                            <option th:value="${top.id}"
-                                    th:text="'全部 · ' + ${top.name}"
+                            <option th:value="${top.id}" th:text="'全部 · ' + ${top.name}"
                                     th:selected="${categoryId != null and categoryId == top.id}">全部</option>
-                            <option th:each="child : ${top.children}"
-                                    th:value="${child.id}"
-                                    th:text="${child.name}"
+                            <option th:each="child : ${top.children}" th:value="${child.id}" th:text="${child.name}"
                                     th:selected="${categoryId != null and categoryId == child.id}">子分类</option>
                         </optgroup>
                     </th:block>
                 </select>
-            </div>
-            <button type="submit" class="btn btn-primary">搜索</button>
-            <a class="btn" th:href="@{/}" th:if="${keyword != '' or categoryId != null}">清空条件</a>
-        </form>
-    </div>
+                <button type="submit" class="sf-select-btn">筛选</button>
+            </form>
 
-    <!-- ==================== 商品列表 ==================== -->
-    <p class="muted" th:if="${pageResult.total > 0}">
-        共 <b th:text="${pageResult.total}">0</b> 件在售商品
-        <span th:if="${keyword != ''}">，关键词「<b th:text="${keyword}">—</b>」</span>
-        <span th:if="${categoryId != null}">，已按分类筛选</span>
-    </p>
-
-    <!-- 空态：区分「有筛选条件但没结果」与「一件都没在售」 -->
-    <div class="card empty-tip" th:if="${pageResult.total == 0}">
-        <p th:if="${keyword != '' or categoryId != null}">没有找到符合条件的商品</p>
-        <p th:unless="${keyword != '' or categoryId != null}">暂无商品在售</p>
-        <p class="muted" th:if="${keyword != '' or categoryId != null}">
-            试试换个关键词或换个分类，也可以<a th:href="@{/}">查看全部商品</a>。
-        </p>
-    </div>
-
-    <div class="card product-card" th:each="p : ${pageResult.records}">
-        <div class="product-row">
-            <a th:href="@{'/products/' + ${p.id}}">
-                <img class="thumb" th:src="@{'/' + ${p.imagePath}}" th:alt="${p.name}">
-            </a>
-            <div class="product-info" style="flex:1;">
-                <div class="product-title">
-                    <a th:href="@{'/products/' + ${p.id}}" th:text="${p.name}"
-                       style="text-decoration:none;color:inherit;">商品名称</a>
-                </div>
-                <p>
-                    <span class="price" th:text="'¥ ' + ${p.priceYuan}">¥ 0.00</span>
-                    <span class="tag tag-blue"
-                          th:text="${categoryNames.get(p.categoryId)} ?: '未分类'">未分类</span>
-                    <span class="tag tag-green" th:text="${p.statusLabel}">在售</span>
-                </p>
-                <p class="product-desc" th:if="${p.description != null and !p.description.isEmpty()}"
-                   th:text="${#strings.abbreviate(p.description, 60)}">商品描述</p>
-                <p class="muted" th:if="${p.description == null or p.description.isEmpty()}">卖家未填写商品描述</p>
-                <a class="btn btn-sm btn-primary" th:href="@{'/products/' + ${p.id}}">查看详情 · 立即下单</a>
-            </div>
+            <form class="sf-select-form" method="get" th:action="@{/}">
+                <input type="hidden" name="keyword" th:value="${keyword}">
+                <input type="hidden" name="categoryId" th:if="${categoryId != null}" th:value="${categoryId}">
+                <input type="hidden" name="size" th:value="${pageResult.size}">
+                <select name="sort" class="sf-select" aria-label="排序方式" data-auto-submit="true">
+                    <option value="default" th:selected="${sort == 'default'}">默认排序</option>
+                    <option value="price_asc" th:selected="${sort == 'price_asc'}">价格从低到高</option>
+                    <option value="price_desc" th:selected="${sort == 'price_desc'}">价格从高到低</option>
+                </select>
+                <button type="submit" class="sf-select-btn">排序</button>
+            </form>
         </div>
+    </section>
+
+    <div class="sf-result-line">
+        <span>
+            <th:block th:if="${keyword != null and !keyword.isEmpty()}">搜索「<b th:text="${keyword}">关键词</b>」 · </th:block>
+            <th:block th:if="${categoryId != null}">当前分类筛选 · </th:block>
+            共 <b th:text="${pageResult.total}">0</b> 件结果
+        </span>
+        <a class="sf-clear-link" th:if="${(keyword != null and !keyword.isEmpty()) or categoryId != null}"
+           th:href="@{/(sort=${sort}, size=${pageResult.size})}">清空筛选</a>
     </div>
 
-    <!-- ==================== 分页 ==================== -->
-    <div class="pager" th:if="${pageResult.totalPages > 1}">
-        <a class="btn btn-sm" th:if="${pageResult.hasPrev}"
-           th:href="@{/(page=${pageResult.page - 1}, size=${pageResult.size}, categoryId=${categoryId}, keyword=${keyword})}">上一页</a>
-        <span class="pager-info"
-              th:text="'第 ' + ${pageResult.page} + ' / ' + ${pageResult.totalPages} + ' 页'">第 1 / 1 页</span>
-        <a class="btn btn-sm" th:if="${pageResult.hasNext}"
-           th:href="@{/(page=${pageResult.page + 1}, size=${pageResult.size}, categoryId=${categoryId}, keyword=${keyword})}">下一页</a>
-    </div>
+    <section class="sf-empty" th:if="${pageResult.total == 0}">
+        <h2 th:text="${(keyword != null and !keyword.isEmpty()) or categoryId != null ? '没有找到符合条件的商品' : '暂无在售商品'}">暂无在售商品</h2>
+        <p th:if="${(keyword != null and !keyword.isEmpty()) or categoryId != null}">试试更换关键词、分类或排序条件，也可以查看全部商品。</p>
+        <p th:unless="${(keyword != null and !keyword.isEmpty()) or categoryId != null}">卖家上架商品后会显示在这里。</p>
+        <a class="btn btn-primary" th:href="@{/}">查看全部商品</a>
+    </section>
 
-</div>
+    <section th:unless="${pageResult.total == 0}" aria-label="在售商品列表">
+        <div class="sf-grid">
+            <article class="sf-card" th:each="p : ${pageResult.records}"
+                     th:with="isFav=${favoriteIds != null and favoriteIds.contains(p.id)},
+                              imgPath=${p.imagePath != null and !p.imagePath.isEmpty() ? p.imagePath : 'images/placeholder.png'}">
+                <a class="sf-card-media" th:href="@{'/products/' + ${p.id}}"
+                   th:aria-label="'查看商品详情：' + ${p.name}">
+                    <img th:src="@{'/' + ${imgPath}}" th:alt="${p.name}" loading="lazy" decoding="async"
+                         onerror="this.onerror=null;this.src='/images/placeholder.png';">
+                </a>
+
+                <form class="sf-fav" method="post"
+                      th:action="${isFav} ? @{/products/{id}/favorite/remove(id=${p.id})} : @{/products/{id}/favorite(id=${p.id})}">
+                    <input type="hidden" name="redirect"
+                           th:value="@{/(page=${pageResult.page}, size=${pageResult.size}, categoryId=${categoryId}, keyword=${keyword}, sort=${sort})}">
+                    <button type="submit" class="sf-fav-btn" th:classappend="${isFav ? 'is-fav' : ''}"
+                            th:attr="aria-label=${isFav ? '取消收藏：' + p.name : '收藏：' + p.name},aria-pressed=${isFav ? 'true' : 'false'}"
+                            th:title="${isFav ? '取消收藏' : '收藏'}">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 4 13.1A5.8 5.8 0 0 1 12 4.8a5.8 5.8 0 0 1 8 8.3Z"/></svg>
+                    </button>
+                </form>
+
+                <div class="sf-card-body">
+                    <a class="sf-card-title" th:href="@{'/products/' + ${p.id}}" th:text="${p.name}">商品名称</a>
+                    <div class="sf-card-meta">
+                        <span class="sf-cat" th:text="${categoryNames.get(p.categoryId)} ?: '未分类'">未分类</span>
+                        <span class="sf-dot" aria-hidden="true">·</span>
+                        <span th:text="${p.stock != null and p.stock > 0 ? '库存 ' + p.stock + ' 件' : '库存不足'}">库存</span>
+                    </div>
+                    <div class="sf-card-foot">
+                        <span class="sf-price"><small>¥</small><span th:text="${p.priceYuan}">0.00</span></span>
+                        <span class="sf-stock" th:classappend="${p.stock == null or p.stock <= 0 ? 'is-off' : ''}"
+                              th:text="${p.stock != null and p.stock > 0 ? '在售' : '无货'}">在售</span>
+                        <form class="sf-add" method="post" th:action="@{/cart/add}">
+                            <input type="hidden" name="productId" th:value="${p.id}">
+                            <input type="hidden" name="quantity" value="1">
+                            <input type="hidden" name="redirect"
+                                   th:value="@{/(page=${pageResult.page}, size=${pageResult.size}, categoryId=${categoryId}, keyword=${keyword}, sort=${sort})}">
+                            <button type="submit" class="sf-add-btn"
+                                    th:disabled="${p.stock == null or p.stock <= 0}"
+                                    th:attr="aria-label=${'加入购物车：' + p.name}">
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11h10.8L21 7H6"/><path d="M12 9v5M9.5 11.5h5"/><circle cx="9" cy="19" r="1.5"/><circle cx="18" cy="19" r="1.5"/></svg>
+                                <span>加购</span>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </article>
+        </div>
+
+        <nav class="sf-pagination" th:if="${pageResult.totalPages > 1}" aria-label="分页">
+            <a class="sf-page-link" th:if="${pageResult.hasPrev}"
+               th:href="@{/(page=${pageResult.page - 1}, size=${pageResult.size}, categoryId=${categoryId}, keyword=${keyword}, sort=${sort})}">上一页</a>
+            <span class="sf-page-link is-disabled" th:unless="${pageResult.hasPrev}">上一页</span>
+            <th:block th:each="i : ${#numbers.sequence(1, pageResult.totalPages)}">
+                <a class="sf-page-link" th:if="${i == pageResult.page or i <= 2 or i >= pageResult.totalPages - 1 or (i >= pageResult.page - 1 and i <= pageResult.page + 1)}"
+                   th:classappend="${i == pageResult.page ? 'is-current' : ''}"
+                   th:href="@{/(page=${i}, size=${pageResult.size}, categoryId=${categoryId}, keyword=${keyword}, sort=${sort})}"
+                   th:text="${i}">1</a>
+            </th:block>
+            <a class="sf-page-link" th:if="${pageResult.hasNext}"
+               th:href="@{/(page=${pageResult.page + 1}, size=${pageResult.size}, categoryId=${categoryId}, keyword=${keyword}, sort=${sort})}">下一页</a>
+            <span class="sf-page-link is-disabled" th:unless="${pageResult.hasNext}">下一页</span>
+            <span class="sf-page-info" th:text="'第 ' + ${pageResult.page} + ' / ' + ${pageResult.totalPages} + ' 页'">第 1 / 1 页</span>
+        </nav>
+    </section>
+</main>
+
 </body>
 </html>

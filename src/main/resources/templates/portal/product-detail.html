@@ -1,116 +1,111 @@
 <!DOCTYPE html>
-<!-- 商品详情与提交意向 —— 买家门户：周到（T2-15 详情 / T2-16 下单） -->
+<!-- 商品详情与提交意向 · 买家门户（保留真实下单、加购、收藏与回跳逻辑） -->
 <html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{portal/fragments :: head(${product.name})}"></head>
 <body>
-<div th:replace="~{portal/fragments :: buyerTopbar('detail')}"></div>
+<header th:replace="~{portal/fragments :: buyerTopbar('detail')}"></header>
 
-<div class="container">
-
-    <p><a th:href="@{/}">← 返回商品列表</a></p>
+<main class="container sf-detail-page">
+    <p class="sf-back"><a th:href="@{/}">← 返回全部商品</a></p>
 
     <div class="banner banner-ok" th:if="${msg}" th:text="${msg}"></div>
     <div class="banner banner-error" th:if="${error}" th:text="${error}"></div>
 
-    <!-- ==================== 商品信息 ==================== -->
-    <div class="card">
-        <div class="product-row">
-            <!-- 主图：图集第一张（多图未就绪时回落商品主图） -->
-            <img id="mainImage" class="thumb thumb-large" th:src="@{'/' + ${view.cover()}}" th:alt="${product.name}">
-            <div class="product-info" style="flex:1;">
-                <h2 style="margin-bottom:10px;" th:text="${product.name}">商品名称</h2>
-                <p>
-                    <span class="price" th:text="'¥ ' + ${product.priceYuan}">¥ 0.00</span>
+    <div class="sf-detail-grid">
+        <section class="sf-gallery" aria-label="商品图片">
+            <div class="sf-gallery-main card">
+                <img id="mainImage" th:src="@{'/' + ${view.cover()}}" th:alt="${product.name}">
+            </div>
+            <div class="sf-thumbs" th:if="${view.hasGallery()}">
+                <p class="muted">商品图片（共 <b th:text="${view.images().size()}">1</b> 张）</p>
+                <div class="sf-thumb-row">
+                    <button type="button" class="sf-thumb"
+                            th:each="img : ${view.images()}"
+                            th:attr="aria-label=${'查看图片：' + product.name}"
+                            onclick="document.getElementById('mainImage').src = this.querySelector('img').src;">
+                        <img th:src="@{'/' + ${img}}" th:alt="${product.name}">
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <div class="sf-detail-side">
+            <section class="card sf-detail-card">
+                <div class="sf-detail-tags">
                     <span class="tag tag-green" th:text="${product.statusLabel}">在售</span>
                     <span class="tag tag-red" th:if="${view.frozen()}">交易中</span>
                     <span class="tag tag-gray" th:if="${view.soldOut()}">已售罄</span>
-                </p>
-                <p class="muted" th:if="${view.stock() != null}">
+                </div>
+                <h1 class="sf-detail-title" th:text="${product.name}">商品名称</h1>
+                <div class="sf-detail-price-row">
+                    <span class="sf-price sf-detail-price"><small>¥</small><span th:text="${product.priceYuan}">0.00</span></span>
+                </div>
+                <p class="muted sf-detail-stock" th:if="${view.stock() != null}">
                     可售库存：<b th:text="${view.stock()}">0</b> 件
                 </p>
                 <p class="muted">
                     当前有 <b th:text="${activeOrderCount}">0</b> 张进行中的订单。
                     下单后进入支付页，买家收货后交易完成。
                 </p>
-            </div>
-        </div>
+                <div class="sf-detail-fav">
+                    <div th:replace="~{product/favorite-actions :: actions(${product.id})}"></div>
+                </div>
+            </section>
 
-        <!-- 多图：缩略图条（T2-15）。点击后把主图换成它，纯前端小脚本，不刷新页面 -->
-        <div th:if="${view.hasGallery()}" style="margin-top:14px;">
-            <p class="muted">商品图片（共 <b th:text="${view.images().size()}">1</b> 张）</p>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <img th:each="img : ${view.images()}"
-                     th:src="@{'/' + ${img}}"
-                     th:alt="${product.name}"
-                     class="thumb"
-                     style="cursor:pointer;width:76px;height:76px;object-fit:cover;border-radius:6px;"
-                     onclick="document.getElementById('mainImage').src = this.src;">
-            </div>
-        </div>
+            <section class="card sf-buy-card">
+                <h2>立即下单</h2>
 
-        <!-- 富媒体描述：卖家可用富文本编排图文（T2-12 的白名单过滤由商品中心负责） -->
-        <div style="margin-top:16px;" th:if="${product.description != null and !product.description.isEmpty()}">
-            <h3>商品描述</h3>
-            <div th:replace="~{product/description :: description(${product.description})}"></div>
-        </div>
-        <p class="muted" th:if="${product.description == null or product.description.isEmpty()}">
-            卖家未填写商品描述
-        </p>
-    </div>
+                <form th:if="${loggedIn and view.tradable()}"
+                      method="post"
+                      th:action="@{'/products/' + ${product.id} + '/intents'}"
+                      class="form-narrow sf-buy-form">
+                    <p class="muted">
+                        下单身份为你的登录账号，姓名与电话自动取自注册资料。
+                        <strong>提交即扣减库存</strong>并生成订单，进度可在「我的订单」查看，发货前可自行取消。
+                    </p>
+                    <div class="form-row">
+                        <label for="tradeAddress">交易地点（必填）</label>
+                        <input type="text" id="tradeAddress" name="tradeAddress"
+                               maxlength="100"
+                               placeholder="例如：三食堂门口 / 西门快递柜；留空则使用注册资料里的默认交易地点">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-block">提交订单</button>
+                </form>
 
-    <!-- ==================== 立即下单（必须登录，T2-16 / B 起下单即扣库存） ==================== -->
-    <div class="card">
-        <h2>立即下单</h2>
+                <form th:if="${loggedIn and view.tradable()}"
+                      method="post" th:action="@{/cart/add}" class="form-narrow sf-buy-form sf-cart-add-form">
+                    <input type="hidden" name="productId" th:value="${product.id}">
+                    <div class="form-row">
+                        <label for="cartQuantity">加入购物车数量</label>
+                        <input type="number" id="cartQuantity" name="quantity" value="1" min="1" max="99">
+                    </div>
+                    <button type="submit" class="btn">加入购物车</button>
+                </form>
 
-        <!-- 已登录：直接下单 -->
-        <form th:if="${loggedIn and view.tradable()}"
-              method="post"
-              th:action="@{'/products/' + ${product.id} + '/intents'}"
-              class="form-narrow">
-            <p class="muted">
-                下单身份为你的登录账号，姓名与电话自动取自注册资料。
-                <strong>提交即扣减库存</strong>并生成订单，进度可在「我的订单」查看，发货前可自行取消。
-            </p>
-            <div class="form-row">
-                <label for="tradeAddress">交易地点（必填）</label>
-                <input type="text" id="tradeAddress" name="tradeAddress"
-                       maxlength="100"
-                       placeholder="例如：三食堂门口 / 西门快递柜；留空则使用注册资料里的默认交易地点">
-            </div>
-            <button type="submit" class="btn btn-primary btn-block">提交订单</button>
-        </form>
+                <div th:if="${!loggedIn and view.tradable()}" class="sf-login-buy">
+                    <p class="muted">
+                        购买商品需要先注册并登录。浏览商品无需登录，下单时必须登录身份。
+                    </p>
+                    <a class="btn btn-primary" th:href="@{/buyer/login(redirect=${'/products/' + product.id})}">
+                        登录后购买
+                    </a>
+                </div>
 
-        <!-- 挑战需求 B.2.2：加入购物车（cart 模块，胡成溯）。
-             与「单件下单」并存：单件直接下单一件，购物车可多件合并下单，两条路都保留 -->
-        <form th:if="${loggedIn and view.tradable()}"
-              method="post" th:action="@{/cart/add}" class="form-narrow" style="margin-top:14px;">
-            <input type="hidden" name="productId" th:value="${product.id}">
-            <div class="form-row">
-                <label for="cartQuantity">加入购物车数量</label>
-                <input type="number" id="cartQuantity" name="quantity" value="1" min="1" max="99">
-            </div>
-            <button type="submit" class="btn">加入购物车</button>
-        </form>
-
-        <div th:replace="~{product/favorite-actions :: actions(${product.id})}"></div>
-
-        <!-- 未登录：引导登录，带回跳地址 -->
-        <div th:if="${!loggedIn and view.tradable()}">
-            <p class="muted">
-                购买商品需要先注册并登录。浏览商品无需登录，下单时必须登录身份。
-            </p>
-            <a class="btn btn-primary" th:href="@{/buyer/login(redirect=${'/products/' + product.id})}">
-                登录后购买
-            </a>
-        </div>
-
-        <!-- 不可下单：交易中 / 售罄 -->
-        <div th:if="${!view.tradable()}">
-            <p class="frozen-tip" th:text="${view.statusTip()}">暂时无法下单</p>
-            <a class="btn" th:href="@{/}">看看其他商品</a>
+                <div th:if="${!view.tradable()}" class="sf-unavailable">
+                    <p class="frozen-tip" th:text="${view.statusTip()}">暂时无法下单</p>
+                    <a class="btn" th:href="@{/}">看看其他商品</a>
+                </div>
+            </section>
         </div>
     </div>
 
-</div>
+    <section class="card sf-detail-desc" th:if="${product.description != null and !product.description.isEmpty()}">
+        <h3>商品描述</h3>
+        <div th:replace="~{product/description :: description(${product.description})}"></div>
+    </section>
+    <p class="muted sf-no-desc" th:if="${product.description == null or product.description.isEmpty()}">
+        卖家未填写商品描述
+    </p>
+</main>
 </body>
 </html>

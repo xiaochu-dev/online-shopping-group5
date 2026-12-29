@@ -13,6 +13,12 @@
     <div class="banner banner-ok" th:if="${param.msg}" th:text="${param.msg}">操作成功</div>
     <div class="banner banner-error" th:if="${param.error}" th:text="${param.error}">操作失败</div>
 
+    <!-- 选中金额汇总：勾选时只统计所选条目，不勾选时默认整辆车 -->
+    <div class="sf-cart-summary" th:if="${!rows.isEmpty()}">
+        <div class="sf-cart-metric">已选 <strong data-cart-selected-count>全部</strong> 件商品</div>
+        <div class="sf-cart-metric">选中金额 <span class="sf-cart-total" data-cart-selected-total th:text="'¥ ' + ${totalYuan}">¥ 0.00</span></div>
+    </div>
+
     <!-- 空车 -->
     <div class="card empty-tip" th:if="${rows.isEmpty()}">
         <p class="muted">购物车还是空的。去<a th:href="@{/}">商品列表</a>挑几件吧。</p>
@@ -36,8 +42,11 @@
                 <td>
                     <!-- 勾选框挂在页面底部的结算表单上（HTML5 form 属性），
                          避免在表格里嵌套 form 造成结构非法 -->
-                    <input type="checkbox" form="checkoutForm" name="cartIds"
-                           th:value="${row.id}" th:id="'pick-' + ${row.id}">
+                    <input type="checkbox" class="sf-cart-pick" form="checkoutForm" name="cartIds"
+                           th:value="${row.id}" th:id="'pick-' + ${row.id}"
+                           th:attr="aria-label=${'选择 ' + row.productName},
+                                    data-subtotal=${row.subtotalYuan},
+                                    data-quantity=${row.quantity}">
                 </td>
                 <td>
                     <a th:href="@{'/products/' + ${row.productId}}" th:text="${row.productName}">商品名</a>
@@ -63,24 +72,25 @@
             </tbody>
         </table>
 
-        <p class="muted" style="margin-top:16px;">
-            合计：<span class="price" th:text="'¥ ' + ${totalYuan}">¥ 0.00</span>
-            <span class="muted">（不勾选时默认结算整辆车）</span>
-        </p>
-
         <!-- 结算与转收藏共用一个表单：转收藏按钮用 formaction 改投递地址 -->
-        <form id="checkoutForm" method="post" th:action="@{/cart/checkout}">
-            <button class="btn btn-primary" type="submit"
-                    th:disabled="${!checkoutAvailable}"
-                    th:text="${checkoutAvailable} ? '结算选中商品' : '结算待接入（等待订单模块）'">
-                结算选中商品
-            </button>
-            <button class="btn" type="submit" th:formaction="@{/cart/to-favorites}"
-                    th:disabled="${!favoriteAvailable}"
-                    th:text="${favoriteAvailable} ? '转为收藏' : '转收藏待接入（等待收藏模块）'">
-                转为收藏
-            </button>
-        </form>
+        <div class="sf-checkout-bar">
+            <div class="sf-checkout-total">
+                合计：<span class="price" th:text="'¥ ' + ${totalYuan}">¥ 0.00</span>
+                <span class="muted">（不勾选时默认结算整辆车）</span>
+            </div>
+            <form id="checkoutForm" method="post" th:action="@{/cart/checkout}" class="sf-checkout-actions">
+                <button class="btn btn-primary" type="submit"
+                        th:disabled="${!checkoutAvailable}"
+                        th:text="${checkoutAvailable} ? '结算选中商品' : '结算待接入（等待订单模块）'">
+                    结算选中商品
+                </button>
+                <button class="btn" type="submit" th:formaction="@{/cart/to-favorites}"
+                        th:disabled="${!favoriteAvailable}"
+                        th:text="${favoriteAvailable} ? '转为收藏' : '转收藏待接入（等待收藏模块）'">
+                    转为收藏
+                </button>
+            </form>
+        </div>
         <p class="muted" th:unless="${checkoutAvailable}" style="margin-top:8px;">
             结算按钮当前不可用：订单模块尚未实现 <code>OrderCreatePort</code>，
             接入后本页无需改动即可下单。

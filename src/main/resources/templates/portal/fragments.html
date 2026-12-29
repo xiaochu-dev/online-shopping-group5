@@ -16,37 +16,111 @@
     <title th:text="${pageTitle} + ' · 在线购物系统'">在线购物系统</title>
     <link rel="stylesheet" th:href="@{/css/style.css}">
     <link rel="stylesheet" th:href="@{/css/account.css(v='1.2')}">
+    <link rel="stylesheet" th:href="@{/css/storefront.css(v='1.0')}">
     <script defer th:src="@{/js/account.js(v='1.2')}"></script>
+    <script defer th:src="@{/js/storefront.js(v='1.0')}"></script>
 </head>
 
 <body>
 
 <!-- ==================== 片段 2：买家顶栏 ==================== -->
-<header th:fragment="buyerTopbar(active)" class="store-bar">
-    <a class="store-brand" th:href="@{/}" aria-label="在线购物系统，返回商城">
-        <svg viewBox="0 0 30 32" fill="none" aria-hidden="true"><path d="M4 8.5h22L28 27c.2 1.7-1.3 3-3 3H5c-1.7 0-3.2-1.3-3-3z" fill="#8ecfff"/><path d="M9 11V8a6 6 0 0 1 12 0v3" stroke="#e7f6ff" stroke-width="2.5" stroke-linecap="round"/><path d="m10 19 3.6 3.5L21 15" stroke="#163f63" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        在线购物系统<span>第 5 组</span>
-    </a>
-    <nav class="store-links" id="store-links" aria-label="商城导航">
-        <a th:href="@{/}" th:classappend="${active == 'list'} ? 'nav-active' : ''">全部商品</a>
-        <a th:href="@{/my/orders}" th:classappend="${active == 'orders'} ? 'nav-active' : ''">我的订单</a>
-        <a th:href="@{/cart}" th:classappend="${active == 'cart'} ? 'nav-active' : ''">购物车</a>
-        <a th:href="@{/my/favorites}" th:classappend="${active == 'favorites'} ? 'nav-active' : ''">我的收藏</a>
-        <a th:href="@{/my/addresses}" th:classappend="${active == 'addresses'} ? 'nav-active' : ''">收货地址</a>
-        <a th:href="@{/my/logistics}" th:classappend="${active == 'logistics'} ? 'nav-active' : ''">物流查询</a>
-        <a th:href="@{/my/after-sales}" th:classappend="${active == 'after-sales'} ? 'nav-active' : ''">我的售后</a>
-        <span class="muted" th:if="${buyerName}" th:text="'你好，' + ${buyerName}">你好</span>
-        <a th:href="@{/buyer/me}" th:if="${buyerName}">我的账号</a>
-        <a th:href="@{/buyer/logout}" th:if="${buyerName}" class="nav-logout">退出登录</a>
-    </nav>
-    <a th:unless="${buyerName}" class="store-entry"
-       th:with="destination=${active == 'detail' and product != null ? '/products/' + product.id : '/'}"
-       th:href="@{/buyer/login(redirect=${destination})}">
-        <span><svg th:replace="~{fragments/account-icons :: person}"></svg>登录/注册</span>
-    </a>
-    <button class="store-menu" type="button" hidden aria-controls="store-links" aria-expanded="false" aria-label="商城导航">
-        <svg class="account-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
-    </button>
+<header th:fragment="buyerTopbar(active)" class="store-bar"
+        th:classappend="${active == 'account'} ? 'store-bar--account' : 'store-bar--store'">
+    <!-- 登录/注册页保持原有紧凑顶栏，不套用商城首页的两行顶栏 -->
+    <th:block th:if="${active == 'account'}">
+        <a class="store-brand" th:href="@{/}" aria-label="在线购物系统，返回商城">
+            <svg viewBox="0 0 30 32" fill="none" aria-hidden="true"><path d="M4 8.5h22L28 27c.2 1.7-1.3 3-3 3H5c-1.7 0-3.2-1.3-3-3z" fill="#8ecfff"/><path d="M9 11V8a6 6 0 0 1 12 0v3" stroke="#e7f6ff" stroke-width="2.5" stroke-linecap="round"/><path d="m10 19 3.6 3.5L21 15" stroke="#163f63" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            在线购物系统<span>第 5 组</span>
+        </a>
+        <nav class="store-links" id="store-links" aria-label="商城导航">
+            <a th:href="@{/}" th:classappend="${active == 'list'} ? 'nav-active' : ''">全部商品</a>
+            <a th:href="@{/my/orders}" th:classappend="${active == 'orders'} ? 'nav-active' : ''">我的订单</a>
+            <a th:href="@{/cart}" th:classappend="${active == 'cart'} ? 'nav-active' : ''">购物车</a>
+            <a th:href="@{/my/favorites}" th:classappend="${active == 'favorites'} ? 'nav-active' : ''">我的收藏</a>
+            <a th:href="@{/my/addresses}" th:classappend="${active == 'addresses'} ? 'nav-active' : ''">收货地址</a>
+            <a th:href="@{/my/logistics}" th:classappend="${active == 'logistics'} ? 'nav-active' : ''">物流查询</a>
+            <a th:href="@{/my/after-sales}" th:classappend="${active == 'after-sales'} ? 'nav-active' : ''">我的售后</a>
+            <span class="muted" th:if="${buyerName}" th:text="'你好，' + ${buyerName}">你好</span>
+            <a th:href="@{/buyer/me}" th:if="${buyerName}">我的账号</a>
+            <a th:href="@{/buyer/logout}" th:if="${buyerName}" class="nav-logout">退出登录</a>
+        </nav>
+        <a th:unless="${buyerName}" class="store-entry"
+           th:with="destination=${active == 'detail' and product != null ? '/products/' + product.id : '/'}"
+           th:href="@{/buyer/login(redirect=${destination})}">
+            <span><svg th:replace="~{fragments/account-icons :: person}"></svg>登录/注册</span>
+        </a>
+        <button class="store-menu" type="button" hidden aria-controls="store-links" aria-expanded="false" aria-label="商城导航">
+            <svg class="account-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </button>
+    </th:block>
+
+    <!-- 商城页面：方案二「顶栏直购」的两行头部 -->
+    <th:block th:unless="${active == 'account'}">
+        <div class="sf-top">
+            <a class="sf-brand" th:href="@{/}" aria-label="第5组商城，返回首页">
+                <span class="sf-brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M5 8.5h14l1.2 11.2a1.3 1.3 0 0 1-1.3 1.3H5.1a1.3 1.3 0 0 1-1.3-1.3L5 8.5Z"/><path d="M8.5 9V6.5a3.5 3.5 0 0 1 7 0V9"/><path d="m9 14 2.1 2.1L15.4 12"/></svg>
+                </span>
+                <span class="sf-brand-name">第5组商城</span>
+            </a>
+
+            <form class="sf-search" method="get" th:action="@{/}" role="search">
+                <svg class="sf-search-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                <input class="sf-search-input" type="search" name="keyword" th:value="${keyword}"
+                       placeholder="搜索商品名称或描述" aria-label="搜索商品名称或描述" autocomplete="off">
+                <input type="hidden" name="sort" th:if="${sort != null and sort != ''}" th:value="${sort}">
+                <input type="hidden" name="categoryId" th:if="${categoryId != null}" th:value="${categoryId}">
+                <a class="sf-search-clear" th:if="${keyword != null and !keyword.isEmpty()}"
+                   th:href="@{/(categoryId=${categoryId}, sort=${sort})}" aria-label="清空搜索" title="清空搜索">×</a>
+                <button class="sf-search-btn" type="submit">搜索</button>
+            </form>
+
+            <div class="sf-top-actions">
+                <th:block th:if="${buyerName}">
+                    <a class="sf-user-link" th:href="@{/buyer/me}" th:title="'我的账号：' + ${buyerName}">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 7 0 0 1 16 0v1"/></svg>
+                        <span class="sf-user-name" th:text="${buyerName}">买家</span>
+                    </a>
+                    <a class="sf-plain-link" th:href="@{/buyer/logout}">退出</a>
+                    <a class="sf-plain-link sf-seller-login" th:href="@{/login}">卖家登录</a>
+                </th:block>
+                <a th:unless="${buyerName}" class="store-entry"
+                   th:with="destination=${active == 'detail' and product != null ? '/products/' + product.id : '/'}"
+                   th:href="@{/buyer/login(redirect=${destination})}">
+                    <span><svg th:replace="~{fragments/account-icons :: person}"></svg>登录/注册</span>
+                </a>
+                <button class="sf-menu-toggle" type="button" aria-controls="sf-primary-nav" aria-expanded="false" aria-label="打开导航菜单">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <nav class="sf-nav" id="sf-primary-nav" aria-label="商城导航">
+            <div class="sf-nav-inner">
+                <a th:href="@{/}" th:classappend="${active == 'list'} ? 'is-active' : ''"
+                   th:attr="aria-current=${active == 'list' ? 'page' : null}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>全部商品</a>
+                <a th:href="@{/cart}" th:classappend="${active == 'cart'} ? 'is-active' : ''"
+                   th:attr="aria-current=${active == 'cart' ? 'page' : null}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.4 11h10.8L21 7H6"/><circle cx="9" cy="19" r="1.5"/><circle cx="18" cy="19" r="1.5"/></svg>购物车</a>
+                <a th:href="@{/my/favorites}" th:classappend="${active == 'favorites'} ? 'is-active' : ''"
+                   th:attr="aria-current=${active == 'favorites' ? 'page' : null}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 4 13.1A5.8 5.8 0 0 1 12 4.8a5.8 5.8 0 0 1 8 8.3Z"/></svg>我的收藏</a>
+                <a th:href="@{/my/orders}" th:classappend="${active == 'orders'} ? 'is-active' : ''"
+                   th:attr="aria-current=${active == 'orders' ? 'page' : null}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z"/><path d="M9 8h6M9 12h5"/></svg>我的订单</a>
+                <a th:href="@{/my/logistics}" th:classappend="${active == 'logistics'} ? 'is-active' : ''"
+                   th:attr="aria-current=${active == 'logistics' ? 'page' : null}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h11v10H3zM14 9h4l3 3v4h-7z"/><circle cx="7" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>物流查询</a>
+                <a th:href="@{/my/addresses}" th:classappend="${active == 'addresses'} ? 'is-active' : ''"
+                   th:attr="aria-current=${active == 'addresses' ? 'page' : null}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>收货地址</a>
+                <a th:href="@{/my/after-sales}" th:classappend="${active == 'after-sales'} ? 'is-active' : ''"
+                   th:attr="aria-current=${active == 'after-sales' ? 'page' : null}">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1.2-1.5 2.3M12 17v.01"/></svg>我的售后</a>
+            </div>
+        </nav>
+    </th:block>
 </header>
 
 <!-- ==================== 片段 3：卖家后台顶栏（T2-18 使用） ==================== -->

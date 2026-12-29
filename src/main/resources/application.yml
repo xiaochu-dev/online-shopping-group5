@@ -9,6 +9,9 @@ server:
     session:
       # FR-01：登录后 7 天内免重复登录（与迭代 1 的 cookie 有效期保持一致）
       timeout: 7d
+      # 购物车/收藏等带有操作结果的跳转统一使用 Cookie 跟踪会话，
+      # 避免首次建立会话时容器把 ;SHOP_SESSION=... 拼进 Location 导致回跳 404。
+      tracking-modes: cookie
       cookie:
         name: SHOP_SESSION
         http-only: true
