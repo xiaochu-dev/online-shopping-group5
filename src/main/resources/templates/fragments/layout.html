@@ -28,8 +28,7 @@
     <nav class="topnav">
         <a th:href="@{/admin}" th:classappend="${active == 'home'} ? 'nav-active' : ''">后台首页</a>
         <a th:href="@{/admin/products}" th:classappend="${active == 'products'} ? 'nav-active' : ''">我的商品</a>
-        <!-- 意向队列是「某个商品」的附属视图，不作为独立导航项：
-             商品列表页每个商品已有「查看意向」入口，且列表内直接显示待处理意向数 -->
+        <a th:href="@{/admin/intents}" th:classappend="${active == 'intents'} ? 'nav-active' : ''">交易与意向</a>
         <a th:href="@{/admin/customers}" th:classappend="${active == 'customers'} ? 'nav-active' : ''">客户管理</a>
         <!-- 挑战需求 C.2：发货管理（shipping 模块，胡成溯） -->
         <a th:href="@{/admin/shipments}" th:classappend="${active == 'shipments'} ? 'nav-active' : ''">发货管理</a>

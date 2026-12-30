@@ -125,16 +125,5 @@
     </th:block>
 </header>
 
-<!-- ==================== 片段 3：卖家后台顶栏（T2-18 使用） ==================== -->
-<div th:fragment="adminTopbar(active)" class="topbar">
-    <span class="brand">在线购物系统 · 卖家后台</span>
-    <nav class="topnav">
-        <a th:href="@{/admin}" th:classappend="${active == 'home'} ? 'nav-active' : ''">后台首页</a>
-        <a th:href="@{/admin/intents}" th:classappend="${active == 'intents'} ? 'nav-active' : ''">交易与意向</a>
-        <a th:href="@{/}" target="_blank">买家视角</a>
-        <span class="muted" th:if="${sellerName}" th:text="'你好，' + ${sellerName}">你好</span>
-    </nav>
-</div>
-
 </body>
 </html>
