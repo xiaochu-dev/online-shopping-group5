@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="zh-CN" xmlns:th="http://www.thymeleaf.org"><head th:replace="~{product/fragments::head('发布商品')}"></head><body>
-<div th:replace="~{fragments/layout :: topbar('publish')}"></div><main class="container"><div th:replace="~{product/fragments::feedback}"></div><h1>发布商品</h1><p class="muted">发布后仅支持调整库存与上下架，请先核对名称、价格和图片。</p>
+<div th:replace="~{fragments/layout :: topbar('products')}"></div><main class="container"><div th:replace="~{product/fragments::feedback}"></div><h1>发布商品</h1><p class="muted">发布后仅支持调整库存与上下架，请先核对名称、价格和图片。</p>
 <form id="publish-form" action="/admin/products" method="post" enctype="multipart/form-data" class="card">
 <div class="product-fields"><label>商品名称 <input name="name" required maxlength="120" placeholder="例如：九成新机械键盘"></label><label>价格（元） <input name="price" type="number" required min="0.01" step="0.01" placeholder="29.90"></label><label>库存数量 <input name="stock" type="number" required min="0" max="2147483647" step="1" value="1"></label><label>二级分类 <select name="categoryId" required><option value="">请选择二级分类</option><optgroup th:each="top:${tree}" th:label="${top.name}"><option th:each="child:${top.children}" th:value="${child.id}" th:text="${child.name}"></option></optgroup></select></label></div>
 <p class="muted">库存为 0 时保存为自动下架；若没有二级分类，请先到<a th:href="@{/admin/categories}">分类管理</a>中新增。</p>
